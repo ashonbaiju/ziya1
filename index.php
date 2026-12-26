@@ -1,0 +1,1742 @@
+<?php
+// index.php - Main dynamic landing page
+session_start();
+require_once 'db.php';
+
+// Centralized tracking handled in db.php
+
+// Fetch dynamic hero slides
+$hero_slides = $pdo->query("SELECT * FROM hero_slides ORDER BY order_rank ASC")->fetchAll();
+
+// Fetch Top Collections (products marked is_top_collection)
+$top_collections = $pdo->query("SELECT * FROM products WHERE is_top_collection = 1 ORDER BY created_at DESC")->fetchAll();
+
+// Fetch products from database
+$products = $pdo->query("SELECT * FROM products ORDER BY created_at DESC")->fetchAll();
+
+// Filter for sections
+$new_arrivals = array_slice($products, 0, 10); // Show latest 10 products as new arrivals
+
+// Filter for "Occasional" toggle or tag
+$occasional = array_filter($products, function ($p) {
+    if (isset($p['is_occasional']) && $p['is_occasional'] == 1)
+        return true;
+    $cats = json_decode($p['categories'], true);
+    return is_array($cats) && (in_array('Occasional', $cats) || in_array('occasional', $cats));
+});
+
+// Search logic
+$search_query = isset($_GET['search']) ? $_GET['search'] : '';
+if (!empty($search_query)) {
+    $stmt = $pdo->prepare("SELECT * FROM products WHERE title LIKE ? OR description LIKE ?");
+    $stmt->execute(["%$search_query%", "%$search_query%"]);
+    $search_results = $stmt->fetchAll();
+    // For simplicity in this UI, if searching, we replace arrivals with search results
+    $new_arrivals = $search_results;
+}
+?>
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZIYA Designs - Traditional & Modern Kerala Fashion</title>
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Inter:wght@300;400;500;600&display=swap"
+        rel="stylesheet">
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        :root {
+            --primary-color: #111;
+            --accent-color: #c49a6c;
+            --text-color: #333;
+            --bg-light: #fff;
+            --font-heading: 'Cormorant Garamond', serif;
+            --font-body: 'Inter', sans-serif;
+            --transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: var(--font-body);
+            color: var(--text-color);
+            background-color: var(--bg-light);
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        a {
+            text-decoration: none;
+            color: inherit;
+            transition: var(--transition);
+        }
+
+        ul {
+            list-style: none;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 0 20px;
+        }
+
+        /* Header Style from slider_test.html */
+        .main-header {
+            background: #fff;
+            padding: 15px 0;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+        }
+
+        .main-header .container {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .logo img {
+            height: 55px;
+            width: auto;
+            object-fit: contain;
+        }
+
+        .main-nav ul {
+            display: flex;
+            gap: 35px;
+        }
+
+        .main-nav a {
+            font-weight: 600;
+            font-size: 0.85rem;
+            letter-spacing: 1px;
+            color: #111;
+        }
+
+        .main-nav a:hover {
+            color: var(--accent-color);
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 25px;
+            align-items: center;
+            font-size: 1.1rem;
+        }
+
+        .mobile-menu-btn {
+            display: none;
+        }
+
+        /* Hero Slider */
+        /* Hero Slider - Sticky Parallax Implementation */
+        .hero-slider {
+            position: relative;
+            width: calc(100% - 20px);
+            margin: 10px auto 40px auto;
+            border-radius: 20px;
+            aspect-ratio: 2.5 / 1;
+            max-height: 600px;
+            overflow: hidden;
+            background: #0a0a0a;
+            touch-action: pan-y pinch-zoom;
+        }
+
+        /* Fixed background layer container */
+        .sticky-bg-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            pointer-events: none;
+            transition: transform 0.1s linear;
+        }
+
+        .sticky-bg-slide {
+            position: absolute;
+            top: -10%;
+            /* Extra height for scrolling overlap */
+            left: 0;
+            width: 100%;
+            height: 120%;
+            background-size: cover;
+            background-position: center 30%;
+            background-repeat: no-repeat;
+            opacity: 0;
+            transition: opacity 0.9s cubic-bezier(0.2, 0.9, 0.4, 1.1);
+            will-change: opacity, transform;
+        }
+
+        .sticky-bg-slide.active-bg {
+            opacity: 1;
+            z-index: 1;
+        }
+
+        .hero-slider::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0.55) 100%);
+            z-index: 2;
+            pointer-events: none;
+        }
+
+        .sticky-foreground {
+            position: relative;
+            z-index: 3;
+            height: 100%;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: auto;
+            will-change: transform;
+        }
+
+        .slide-content {
+            max-width: 800px;
+            padding: 0 30px;
+            text-align: center;
+            color: white;
+            animation: fadeInUp 0.9s ease-out 0.2s both;
+            transition: opacity 0.4s ease, transform 0.4s ease;
+        }
+
+        .slide-content h1 {
+            font-family: var(--font-heading);
+            font-size: 3.5rem;
+            font-weight: 600;
+            margin-bottom: 20px;
+            text-shadow: 2px 2px 15px rgba(0, 0, 0, 0.6);
+            letter-spacing: 1px;
+        }
+
+        .slide-content p {
+            font-size: 1.2rem;
+            margin-bottom: 30px;
+            opacity: 0.95;
+            max-width: 600px;
+            margin-left: auto;
+            margin-right: auto;
+            font-family: var(--font-body);
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+        }
+
+        .content-fade-out {
+            opacity: 0 !important;
+            transform: translateY(20px) !important;
+        }
+
+        .hero-search {
+            display: flex;
+            justify-content: center;
+            width: 100%;
+            max-width: 600px;
+            margin: 20px auto 0;
+            animation: fadeInUp 0.8s ease-out 0.5s both;
+        }
+
+        .search-container {
+            position: relative;
+            width: 100%;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 16px 25px;
+            border-radius: 60px;
+            border: none;
+            font-size: 1rem;
+            background: rgba(255, 255, 255, 0.96);
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2);
+            font-family: var(--font-body);
+        }
+
+        .search-button {
+            position: absolute;
+            right: 6px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: #111;
+            color: white;
+            border: none;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .slider-btn {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            background: rgba(0, 0, 0, 0.45);
+            backdrop-filter: blur(8px);
+            color: white;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            z-index: 10;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: var(--transition);
+        }
+
+        .slider-btn:hover {
+            background: rgba(0, 0, 0, 0.8);
+            transform: translateY(-50%) scale(1.05);
+        }
+
+        .prev-btn {
+            left: 20px;
+        }
+
+        .next-btn {
+            right: 20px;
+        }
+
+        .slider-dots {
+            position: absolute;
+            bottom: 25px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+            z-index: 10;
+        }
+
+        .dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.45);
+            cursor: pointer;
+            transition: 0.25s;
+        }
+
+        .dot.active {
+            background: white;
+            transform: scale(1.3);
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+        }
+
+        /* Zylish style arrivals */
+        .zylish-arrivals {
+            padding: 70px 0;
+            background: #fff;
+        }
+
+        .zylish-title-wrapper {
+            text-align: center;
+            margin-bottom: 45px;
+        }
+
+        .zylish-subtitle {
+            font-size: 0.85rem;
+            color: #777;
+            margin-bottom: 5px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .zylish-title {
+            font-size: 2.2rem;
+            font-weight: 700;
+            color: #222;
+            text-transform: uppercase;
+        }
+
+        .zylish-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 20px;
+            padding: 0 30px;
+            max-width: 1500px;
+            margin: 0 auto;
+        }
+
+        .zylish-product-card {
+            display: flex;
+            flex-direction: column;
+            cursor: pointer;
+        }
+
+        .zylish-img-container {
+            border-radius: 12px;
+            overflow: hidden;
+            position: relative;
+            aspect-ratio: 2 / 3;
+            background: #f8f8f8;
+            margin-bottom: 15px;
+        }
+
+        .zylish-img-main,
+        .zylish-img-hover {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-size: cover;
+            background-position: center;
+            transition: opacity 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94), transform 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+            will-change: opacity, transform;
+        }
+
+        .zylish-img-main {
+            opacity: 1;
+            z-index: 1;
+        }
+
+        .zylish-img-hover {
+            opacity: 0;
+            z-index: 2;
+            transform: scale(1.02);
+        }
+
+        .zylish-product-card:hover .zylish-img-main {
+            opacity: 0;
+            transform: scale(1.05);
+        }
+
+        .zylish-product-card:hover .zylish-img-hover {
+            opacity: 1;
+            transform: scale(1.05);
+        }
+
+        /* Premium Action Pill — slides in from the right on hover */
+        .zylish-actions {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            transform: translateX(25px);
+            opacity: 0;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 25px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            padding: 12px 10px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.12);
+            transition: all 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        /* Re-enable clicks on individual buttons */
+        .zylish-actions>* {
+            pointer-events: auto;
+        }
+
+        .zylish-product-card:hover .zylish-actions {
+            transform: translateX(0);
+            opacity: 1;
+        }
+
+        .action-btn,
+        .wishlist-btn-grid {
+            width: 32px;
+            height: 32px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #444;
+            font-size: 1.1rem;
+            cursor: pointer;
+            transition: color 0.3s ease, transform 0.3s ease;
+            background: none;
+            border: none;
+            padding: 0;
+        }
+
+        .action-btn:hover,
+        .wishlist-btn-grid:hover {
+            color: var(--accent-color);
+            transform: scale(1.15);
+        }
+
+        .action-btn.active i,
+        .wishlist-btn-grid.active i {
+            color: #e74c3c;
+        }
+
+        /* Toast notification for share */
+        .share-toast {
+            position: fixed;
+            bottom: 90px;
+            left: 50%;
+            transform: translateX(-50%) translateY(20px);
+            background: #111;
+            color: #fff;
+            padding: 12px 24px;
+            border-radius: 50px;
+            font-size: 0.82rem;
+            font-family: var(--font-body);
+            letter-spacing: 0.5px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease, transform 0.3s ease;
+            z-index: 9999;
+        }
+
+        .share-toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .zylish-product-name {
+            font-weight: 700;
+            font-size: 0.9rem;
+            color: #111;
+            text-transform: uppercase;
+        }
+
+        .zylish-btn-wrapper {
+            text-align: center;
+            margin: 30px 0 70px;
+            padding: 0 20px;
+        }
+
+        .zylish-view-all-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background-color: var(--primary-color, #111);
+            color: #fff;
+            padding: 12px 30px;
+            border-radius: 8px;
+            font-family: var(--font-body);
+            font-weight: 500;
+            font-size: 0.95rem;
+            text-decoration: none;
+            letter-spacing: 0.5px;
+            transition: var(--transition);
+            border: none;
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .zylish-view-all-btn:hover {
+            background-color: var(--accent-color, #c49a6c);
+            transform: translateY(-3px);
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.1);
+        }
+
+        .collections-header {
+            text-align: center;
+            margin-bottom: 50px;
+        }
+
+        .collections-header h2 {
+            font-size: 2.2rem;
+            font-weight: 700;
+            color: #111;
+            margin-bottom: 10px;
+            font-family: var(--font-body);
+            letter-spacing: -0.5px;
+        }
+
+        .collections-header p {
+            color: #555;
+            font-size: 0.95rem;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .collections-marquee-wrapper {
+            width: 100%;
+            overflow: hidden;
+            position: relative;
+            padding: 10px 0 20px;
+            max-width: 1600px;
+            margin: 0 auto;
+            -webkit-mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
+            mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
+        }
+
+        .collections-track {
+            display: flex;
+            width: max-content;
+            animation: carousel-scroll 18s ease-in-out infinite;
+        }
+
+        .collections-track:hover {
+            animation-play-state: paused;
+        }
+
+        .collection-circle-item {
+            text-align: center;
+            cursor: pointer;
+            width: 180px;
+            margin: 0 25px;
+            flex-shrink: 0;
+        }
+
+        .circle-img-wrapper {
+            width: 180px;
+            height: 180px;
+            border-radius: 50%;
+            overflow: hidden;
+            background-color: #f8f8f8;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.06);
+            margin: 0 auto 15px auto;
+        }
+
+        .circle-img-wrapper img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 0.6s ease;
+        }
+
+        .collection-circle-item:hover img {
+            transform: scale(1.1);
+        }
+
+        .collection-name {
+            font-family: var(--font-body);
+            font-weight: 700;
+            font-size: 1rem;
+            color: #111;
+        }
+
+        @keyframes carousel-scroll {
+
+            0%,
+            11.11% {
+                transform: translateX(0);
+            }
+
+            16.66%,
+            27.77% {
+                transform: translateX(-8.333%);
+            }
+
+            33.33%,
+            44.44% {
+                transform: translateX(-16.666%);
+            }
+
+            50%,
+            61.11% {
+                transform: translateX(-25%);
+            }
+
+            66.66%,
+            77.77% {
+                transform: translateX(-33.333%);
+            }
+
+            83.33%,
+            94.44% {
+                transform: translateX(-41.666%);
+            }
+
+            100% {
+                transform: translateX(-50%);
+            }
+        }
+
+        /* Customer Reviews Section */
+        .reviews-section {
+            padding: 40px 0;
+            background-color: #faf7f2;
+            text-align: center;
+        }
+
+        .reviews-subtitle {
+            color: #928b6d;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 500;
+            margin-bottom: 10px;
+        }
+
+        .reviews-title {
+            font-family: 'Inter', sans-serif;
+            font-size: 2.2rem;
+            font-weight: 700;
+            color: #222;
+            margin-bottom: 35px;
+            letter-spacing: -0.5px;
+        }
+
+        .reviews-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 40px;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 30px;
+        }
+
+        .review-card {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .review-stars {
+            color: #ffc107;
+            font-size: 1.1rem;
+            margin-bottom: 20px;
+            display: flex;
+            gap: 2px;
+        }
+
+        .review-text {
+            color: #777;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.95rem;
+            line-height: 1.7;
+            margin-bottom: 25px;
+            font-weight: 400;
+        }
+
+        .review-author {
+            color: #222;
+            font-family: 'Inter', sans-serif;
+            font-weight: 700;
+            font-size: 0.95rem;
+        }
+
+        /* Occasional Collections (Zylish Grid 4) */
+        .zylish-grid-4 {
+            display: flex;
+            overflow-x: auto;
+            scroll-snap-type: x mandatory;
+            scrollbar-width: none;
+            gap: 20px;
+            padding: 0 30px;
+            max-width: 1500px;
+            margin: 0 auto;
+        }
+
+        .zylish-grid-4::-webkit-scrollbar {
+            display: none;
+        }
+
+        .zylish-grid-4 .zylish-product-card {
+            flex: 0 0 calc(20% - 16px);
+            /* Same size as New Arrivals (5 per row) */
+            scroll-snap-align: start;
+        }
+
+        /* Story & Features */
+        .story-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background-color: var(--primary-color, #111);
+            color: #fff;
+            padding: 12px 30px;
+            border-radius: 8px;
+            /* Matching the request for 2.html style */
+            font-family: var(--font-body);
+            font-weight: 500;
+            font-size: 0.95rem;
+            text-decoration: none;
+            letter-spacing: 0.5px;
+            transition: var(--transition);
+            border: none;
+            cursor: pointer;
+            margin-top: 20px;
+        }
+
+        .story-btn:hover {
+            background-color: var(--accent-color, #c49a6c);
+            transform: translateY(-3px);
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.1);
+        }
+
+        .features-section {
+            padding: 70px 0;
+            border-top: 1px solid #f2f2f2;
+        }
+
+        .features-container {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 25px;
+            text-align: center;
+        }
+
+        .feature-icon-wrapper {
+            width: 65px;
+            height: 65px;
+            border-radius: 50%;
+            background: #f7f7f7;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.4rem;
+            margin: 0 auto 20px;
+        }
+
+        .feature-title {
+            font-weight: 700;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+        }
+
+        .feature-desc {
+            color: #777;
+            font-size: 0.8rem;
+            line-height: 1.5;
+        }
+
+        .story-section {
+            padding: 50px 30px;
+            background: #fff;
+        }
+
+        .story-card {
+            display: grid;
+            grid-template-columns: 1fr 1.2fr;
+            background: #faf7f2;
+            border-radius: 8px;
+            overflow: hidden;
+            max-width: 1100px;
+            margin: 0 auto;
+            align-items: center;
+        }
+
+        .story-img-wrapper img {
+            width: 100%;
+            height: 100%;
+            min-height: 350px;
+            object-fit: cover;
+        }
+
+        .story-content {
+            padding: 40px 50px;
+        }
+
+        .story-content h2 {
+            font-family: 'Inter', sans-serif;
+            font-size: 2.4rem;
+            font-weight: 700;
+            margin-bottom: 20px;
+            letter-spacing: -0.5px;
+            color: #111;
+        }
+
+        .story-content p {
+            font-family: 'Inter', sans-serif;
+            color: #555;
+            font-size: 0.95rem;
+            line-height: 1.7;
+            margin-bottom: 20px;
+        }
+
+        /* Footer */
+        .footer {
+            background: #050505;
+            color: #aaa;
+            padding: 80px 0 20px;
+        }
+
+        .footer-container {
+            display: grid;
+            grid-template-columns: 2fr 1fr 1fr 1.5fr;
+            gap: 60px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .footer-heading {
+            font-family: var(--font-heading);
+            color: #fce8cd;
+            font-size: 1.4rem;
+            margin-bottom: 25px;
+        }
+
+        .footer-links a:hover {
+            color: white;
+            padding-left: 5px;
+        }
+
+        .footer-bottom {
+            border-top: 1px solid #1a1a1a;
+            text-align: center;
+            padding-top: 30px;
+            margin-top: 60px;
+            font-size: 0.8rem;
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @media (max-width: 900px) {
+            .zylish-grid {
+                grid-template-columns: repeat(2, 1fr);
+                padding: 0 15px;
+            }
+
+            .zylish-grid-4 .zylish-product-card {
+                flex: 0 0 calc(50% - 10px);
+            }
+
+            .reviews-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .features-container {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .story-card {
+                grid-template-columns: 1fr;
+            }
+
+            .footer-container {
+                grid-template-columns: 1fr;
+            }
+
+            .hero-slider {
+                aspect-ratio: 16/9;
+            }
+
+            .slide h1 {
+                font-size: 2.5rem;
+            }
+        }
+
+        /* ------ Dual UI: Desktop header hidden on mobile ------ */
+        @media (min-width: 769px) {
+
+            .mobile-header,
+            .mobile-app-bar,
+            .side-drawer-overlay {
+                display: none !important;
+            }
+        }
+
+        @media (max-width: 768px) {
+
+            html,
+            body {
+                overscroll-behavior-y: none;
+            }
+
+            .main-header {
+                display: none !important;
+            }
+
+            .mobile-header {
+                display: flex !important;
+                justify-content: space-between;
+                align-items: center;
+                padding: 15px 20px;
+                background: #fff;
+                position: sticky;
+                top: 0;
+                z-index: 2000;
+                box-shadow: 0 2px 10px rgba(0, 0, 0, 0.02);
+            }
+
+            .mobile-header .logo img {
+                height: 45px;
+            }
+
+            .mobile-app-bar {
+                position: fixed;
+                bottom: 0;
+                left: 0;
+                width: 100%;
+                background: #fff;
+                box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.08);
+                display: flex !important;
+                justify-content: space-around;
+                align-items: center;
+                height: 65px;
+                z-index: 3000;
+                border-top: 1px solid #f9f9f9;
+                padding-bottom: env(safe-area-inset-bottom);
+            }
+
+            .app-bar-item {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                color: #888;
+                text-decoration: none;
+                gap: 5px;
+                flex: 1;
+                font-size: 1.2rem;
+                transition: color 0.3s;
+            }
+
+            .app-bar-item span {
+                font-size: 0.65rem;
+                font-weight: 500;
+            }
+
+            .app-bar-item.active {
+                color: var(--accent-color);
+            }
+
+            /* Ensure Zylish background works with app */
+            body {
+                background-color: var(--bg-light);
+                padding-bottom: 70px;
+            }
+
+            /* ── Hero Slider Mobile ── */
+            .hero-slider {
+                width: calc(100% - 16px);
+                margin: 8px auto 25px auto;
+                border-radius: 18px;
+                aspect-ratio: 4 / 3;
+                max-height: 380px;
+                min-height: 240px;
+            }
+
+            /* Disable parallax transform on mobile (can cause content clipping) */
+            .sticky-foreground {
+                will-change: auto;
+            }
+
+            .slide-content {
+                padding: 0 16px;
+                width: 100%;
+                max-width: 100%;
+            }
+
+            .slide-content h1 {
+                font-size: 1.65rem;
+                margin-bottom: 8px;
+                letter-spacing: 0.3px;
+                line-height: 1.2;
+                text-shadow: 1px 1px 8px rgba(0, 0, 0, 0.7);
+            }
+
+            .slide-content p {
+                font-size: 0.78rem;
+                margin-bottom: 12px;
+                line-height: 1.5;
+                opacity: 0.92;
+                max-width: 100%;
+            }
+
+            /* Search bar — full width, compact height */
+            .hero-search {
+                max-width: 100%;
+                margin: 6px auto 0;
+                padding: 0;
+            }
+
+            .search-input {
+                padding: 10px 50px 10px 16px;
+                font-size: 0.82rem;
+                border-radius: 50px;
+            }
+
+            .search-button {
+                width: 34px;
+                height: 34px;
+                right: 5px;
+                font-size: 0.8rem;
+            }
+
+            /* Hide prev/next arrows — users swipe on mobile */
+            .slider-btn {
+                display: none !important;
+            }
+
+            /* Dots — smaller & sit close to bottom */
+            .slider-dots {
+                bottom: 10px;
+                gap: 6px;
+            }
+
+            .dot {
+                width: 7px;
+                height: 7px;
+            }
+
+            /* ── Product Grids ── */
+            .zylish-grid {
+                grid-template-columns: repeat(2, 1fr);
+                padding: 0 12px;
+            }
+
+            .zylish-grid-4 .zylish-product-card {
+                flex: 0 0 calc(50% - 10px);
+            }
+
+            /* Reviews — horizontal snap carousel on mobile */
+            .reviews-section {
+                padding: 30px 0;
+            }
+
+            .reviews-title {
+                font-size: 1.5rem;
+                margin-bottom: 20px;
+            }
+
+            .reviews-subtitle {
+                margin-bottom: 6px;
+            }
+
+            .reviews-grid {
+                display: flex;
+                flex-direction: row;
+                overflow-x: scroll;
+                scroll-snap-type: x mandatory;
+                scrollbar-width: none;
+                gap: 0;
+                padding: 0 20px 16px;
+                max-width: 100%;
+                /* Fade hint that more cards exist */
+                -webkit-mask-image: linear-gradient(to right, black 80%, transparent 100%);
+                mask-image: linear-gradient(to right, black 80%, transparent 100%);
+            }
+
+            .reviews-grid::-webkit-scrollbar {
+                display: none;
+            }
+
+            .review-card {
+                flex: 0 0 85vw;
+                scroll-snap-align: center;
+                background: #fff;
+                border-radius: 16px;
+                padding: 20px 18px;
+                margin-right: 14px;
+                box-shadow: 0 4px 18px rgba(0, 0, 0, 0.07);
+                text-align: left;
+                align-items: flex-start;
+            }
+
+            .review-stars {
+                margin-bottom: 10px;
+                font-size: 0.95rem;
+            }
+
+            .review-text {
+                font-size: 0.82rem;
+                line-height: 1.55;
+                margin-bottom: 12px;
+            }
+
+            .review-author {
+                font-size: 0.85rem;
+            }
+
+            /* Dot indicators for the review carousel */
+            .review-dots {
+                display: flex;
+                justify-content: center;
+                gap: 7px;
+                margin-top: 14px;
+            }
+
+            .review-dot {
+                width: 7px;
+                height: 7px;
+                border-radius: 50%;
+                background: #ddd;
+                transition: background 0.3s, transform 0.3s;
+                cursor: pointer;
+            }
+
+            .review-dot.active {
+                background: var(--accent-color);
+                transform: scale(1.3);
+            }
+
+            .features-container {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .footer-container {
+                grid-template-columns: 1fr;
+            }
+
+            /* ── Our Story ── */
+            .story-card {
+                grid-template-columns: 1fr !important;
+                gap: 0 !important;
+            }
+
+            .story-img-wrapper {
+                height: 280px !important;
+                overflow: hidden;
+            }
+
+            .story-content {
+                padding: 25px 20px !important;
+                text-align: center !important;
+            }
+
+            .story-btn {
+                display: none !important;
+            }
+
+            .story-content h2 {
+                font-size: 2rem !important;
+                margin-bottom: 15px !important;
+            }
+        }
+    </style>
+
+</head>
+
+<body>
+
+    <!-- Mobile Header (shown on mobile only) -->
+    <div class="mobile-header">
+        <div class="logo"><a href="index.php"><img src="logo_new1.png" alt="ZIYA Designs"></a></div>
+        <div style="display:flex; gap:20px; font-size:1.1rem;">
+            <a href="wishlist.php" class="header-wishlist-icon"><i class="far fa-heart"></i></a>
+            <a href="profile.php"><i class="far fa-user"></i></a>
+        </div>
+    </div>
+
+    <!-- Desktop Header (hidden on mobile) -->
+    <header class="main-header">
+        <div class="container">
+            <div class="logo">
+                <a href="index.php"><img src="logo_new1.png" alt="ZIYA Designs"></a>
+            </div>
+            <nav class="main-nav">
+                <ul>
+                    <li><a href="index.php">HOME</a></li>
+                    <li><a href="collections.php">COLLECTIONS</a></li>
+
+                    <li><a href="contact.php">CONTACT US</a></li>
+                </ul>
+            </nav>
+            <div class="header-actions">
+                <a href="collections.php"><i class="fas fa-search"></i></a>
+                <a href="profile.php"><i class="far fa-user"></i></a>
+                <a href="wishlist.php" class="header-wishlist-icon" style="color: inherit; text-decoration: none;"><i
+                        class="far fa-heart"></i></a>
+                <i class="fas fa-bars mobile-menu-btn"></i>
+            </div>
+        </div>
+    </header>
+
+    <main>
+        <!-- Hero Slider (Desktop) with Sticky Parallax (Dynamic) -->
+        <section class="hero-slider" id="stickyParallaxHero">
+            <div class="sticky-bg-layer" id="stickyBgLayer">
+                <?php foreach ($hero_slides as $index => $slide): ?>
+                    <div class="sticky-bg-slide <?= $index === 0 ? 'active-bg' : '' ?>"
+                        style="background-image: url('<?= htmlspecialchars($slide['image_path']) ?>'); background-position: center 35%;">
+                    </div>
+                <?php endforeach; ?>
+            </div>
+
+            <div class="sticky-foreground" id="stickyForeground">
+                <div class="slide-content" id="heroContent"
+                    style="<?= ($hero_slides[0]['show_text'] ?? 1) ? '' : 'display: none;' ?>">
+                    <h1 id="slideHeading">
+                        <?= htmlspecialchars($hero_slides[0]['title'] ?? "Kerala's Finest Fashion") ?>
+                    </h1>
+                    <p id="slideDesc"><?= htmlspecialchars($hero_slides[0]['description'] ?? "") ?></p>
+
+                    <?php if (!empty($hero_slides[0]['custom_text'])): ?>
+                        <div id="slideCustomText" class="custom-hero-text"
+                            style="margin-top: 15px; font-style: italic; opacity: 0.9;">
+                            <?= htmlspecialchars($hero_slides[0]['custom_text']) ?>
+                        </div>
+                    <?php endif; ?>
+
+                    <div class="hero-search" id="heroSearch"
+                        style="<?= ($hero_slides[0]['show_search'] ?? 1) ? '' : 'display: none;' ?>">
+                        <form action="collections.php" method="GET" class="search-container">
+                            <input type="text" name="search" class="search-input"
+                                placeholder="Search for hand-curated styles..."
+                                value="<?= htmlspecialchars($search_query ?? '') ?>">
+                            <button type="submit" class="search-button"><i class="fas fa-search"></i></button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <button class="slider-btn prev-btn"><i class="fas fa-chevron-left"></i></button>
+            <button class="slider-btn next-btn"><i class="fas fa-chevron-right"></i></button>
+            <div class="slider-dots">
+                <?php foreach ($hero_slides as $index => $slide): ?>
+                    <div class="dot <?= $index === 0 ? 'active' : '' ?>"></div>
+                <?php endforeach; ?>
+            </div>
+        </section>
+
+        <!-- New Arrivals (Dynamic Products) -->
+        <section id="new-arrivals" class="zylish-arrivals">
+            <div class="zylish-title-wrapper">
+                <div class="zylish-subtitle">Trendy & Stylish</div>
+                <h2 class="zylish-title"><?= !empty($search_query) ? 'SEARCH RESULTS' : 'NEW ARRIVALS' ?></h2>
+            </div>
+            <div class="zylish-grid">
+                <?php foreach ($new_arrivals as $p): ?>
+                    <div class="zylish-product-card">
+                        <div class="zylish-img-container">
+                            <a href="product.php?id=<?= $p['id'] ?>">
+                                <div class="zylish-img-main"
+                                    style="background-image: url('<?= htmlspecialchars($p['main_image']) ?>')"></div>
+                                <?php
+                                $extra = json_decode($p['images'], true);
+                                $hover = $p['main_image'];
+                                if (!empty($extra)) {
+                                    if (isset($extra[1])) {
+                                        $hover = $extra[1];
+                                    } else if (isset($extra[0])) {
+                                        $hover = $extra[0];
+                                    }
+                                }
+                                ?>
+                                <div class="zylish-img-hover"
+                                    style="background-image: url('<?= htmlspecialchars($hover) ?>')"></div>
+                            </a>
+                            <!-- Premium Actions Pill (slides in from right on hover) -->
+                            <div class="zylish-actions">
+                                <button class="wishlist-btn-grid" data-id="<?= $p['id'] ?>"
+                                    data-title="<?= htmlspecialchars($p['title']) ?>"
+                                    data-image="<?= htmlspecialchars($p['main_image']) ?>" data-price="Custom Stitched"
+                                    title="Add to Wishlist">
+                                    <i class="far fa-heart"></i>
+                                </button>
+                                <button class="action-btn share-btn" data-url="product.php?id=<?= $p['id'] ?>"
+                                    data-title="<?= htmlspecialchars($p['title']) ?>" title="Share Product">
+                                    <i class="fas fa-share-nodes"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <a href="product.php?id=<?= $p['id'] ?>"
+                            class="zylish-product-name"><?= htmlspecialchars($p['title']) ?></a>
+                    </div>
+                <?php endforeach; ?>
+                <?php if (empty($new_arrivals)): ?>
+                    <p style="grid-column: 1/-1; text-align: center; color: #666;">No products found.</p>
+                <?php endif; ?>
+            </div>
+            <!-- View All Button -->
+            <div class="zylish-btn-wrapper">
+                <a href="collections.php" class="zylish-view-all-btn">View All Collections</a>
+            </div>
+        </section>
+
+        <!-- Top Collections Marquee -->
+        <section class="top-collections-section" style="padding: 80px 0; overflow: hidden;">
+            <div class="zylish-title-wrapper" style="margin-bottom: 50px;">
+                <div class="zylish-subtitle">Hand-Curated Styles</div>
+                <h2 class="zylish-title">TOP COLLECTIONS</h2>
+                <p style="max-width: 600px; margin: 15px auto 0; color: #666; line-height: 1.6;">
+                    Curated collections crafted for comfort, tradition, and family moments.
+                </p>
+            </div>
+
+            <div class="collections-marquee-wrapper">
+                <div class="collections-track">
+                    <?php
+                    // Repeat items multiple times for smooth continuous scroll
+                    $display_items = $top_collections;
+                    if (count($top_collections) > 0) {
+                        for ($i = 0; $i < 4; $i++) {
+                            foreach ($top_collections as $tc) {
+                                ?>
+                                <div class="collection-circle-item">
+                                    <a href="product.php?id=<?= $tc['id'] ?>" style="text-decoration: none; color: inherit;">
+                                        <div class="circle-img-wrapper">
+                                            <img src="<?= htmlspecialchars($tc['main_image']) ?>"
+                                                alt="<?= htmlspecialchars($tc['title']) ?>">
+                                        </div>
+                                        <div class="collection-name"><?= htmlspecialchars($tc['title']) ?></div>
+                                    </a>
+                                </div>
+                                <?php
+                            }
+                        }
+                    } else {
+                        echo "<p style='width: 100%; text-align: center; color: #999;'>Add products to 'Top Collection' in Admin to see them here.</p>";
+                    }
+                    ?>
+                </div>
+            </div>
+        </section>
+
+        <!-- Reviews -->
+        <section class="reviews-section">
+            <div class="container">
+                <div class="reviews-subtitle">from 3714 reviews</div>
+                <h2 class="reviews-title">Let customers speak for us</h2>
+                <div class="reviews-grid">
+                    <div class="review-card">
+                        <div class="review-stars"><i class="fas fa-star" v-for="i in 5"></i><i
+                                class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i
+                                class="fas fa-star"></i><i class="fas fa-star"></i></div>
+                        <p class="review-text">My favourite boutique in town. I have purchased around 10 dresses
+                            from
+                            them and each one of them is unique and beautiful. From designs to customer care, they
+                            are
+                            one of the best.</p>
+                        <div class="review-author">Sneha R Menon</div>
+                    </div>
+                    <div class="review-card">
+                        <div class="review-stars"><i class="fas fa-star"></i><i class="fas fa-star"></i><i
+                                class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i></div>
+                        <p class="review-text">Perfect place for all nursing mothers and maternity wears. Customized
+                            a
+                            dress for sister's wedding. Perfect stiching. Highly recommended.</p>
+                        <div class="review-author">Princy Xavier</div>
+                    </div>
+                    <div class="review-card">
+                        <div class="review-stars"><i class="fas fa-star"></i><i class="fas fa-star"></i><i
+                                class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i></div>
+                        <p class="review-text">Trendy best fit collections available at affordable pricing.... I
+                            recommend this to all buyers...</p>
+                        <div class="review-author">Suresh M</div>
+                    </div>
+                </div>
+                <!-- Mobile review carousel dots (hidden via JS on desktop) -->
+                <div class="review-dots" id="reviewDots">
+                    <div class="review-dot active"></div>
+                    <div class="review-dot"></div>
+                    <div class="review-dot"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Occasional Collections (Zylish Grid 4 Scroll) -->
+        <?php if (!empty($occasional)): ?>
+            <section class="zylish-arrivals" style="padding: 60px 0 100px;">
+                <div class="zylish-title-wrapper">
+                    <h2 class="zylish-title">Occasional Collections</h2>
+                </div>
+                <div class="zylish-grid-4">
+                    <?php foreach ($occasional as $p): ?>
+                        <div class="zylish-product-card">
+                            <div class="zylish-img-container">
+                                <a href="product.php?id=<?= $p['id'] ?>">
+                                    <div class="zylish-img-main"
+                                        style="background-image: url('<?= htmlspecialchars($p['main_image']) ?>')"></div>
+                                    <?php
+                                    $extra = json_decode($p['images'], true);
+                                    $hover = $p['main_image'];
+                                    if (!empty($extra)) {
+                                        if (isset($extra[1])) {
+                                            $hover = $extra[1];
+                                        } else if (isset($extra[0])) {
+                                            $hover = $extra[0];
+                                        }
+                                    }
+                                    ?>
+                                    <div class="zylish-img-hover"
+                                        style="background-image: url('<?= htmlspecialchars($hover) ?>')"></div>
+                                </a>
+                                <!-- Premium Actions Pill (slides in from right on hover) -->
+                                <div class="zylish-actions">
+                                    <button class="wishlist-btn-grid" data-id="<?= $p['id'] ?>"
+                                        data-title="<?= htmlspecialchars($p['title']) ?>"
+                                        data-image="<?= htmlspecialchars($p['main_image']) ?>" data-price="Custom Stitched"
+                                        title="Add to Wishlist">
+                                        <i class="far fa-heart"></i>
+                                    </button>
+                                    <button class="action-btn share-btn" data-url="product.php?id=<?= $p['id'] ?>"
+                                        data-title="<?= htmlspecialchars($p['title']) ?>" title="Share Product">
+                                        <i class="fas fa-share-nodes"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <a href="product.php?id=<?= $p['id'] ?>"
+                                class="zylish-product-name"><?= htmlspecialchars($p['title']) ?></a>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </section>
+        <?php endif; ?>
+
+        <!-- Features & Story -->
+        <section class="features-section">
+            <div class="container">
+                <div class="features-container">
+                    <div class="feature-item">
+                        <div class="feature-icon-wrapper"><i class="fas fa-cut"></i></div>
+                        <div class="feature-title">Custom Tailoring</div>
+                        <div class="feature-desc">Every piece made to your measurements.</div>
+                    </div>
+                    <div class="feature-item">
+                        <div class="feature-icon-wrapper"><i class="fas fa-globe"></i></div>
+                        <div class="feature-title">Worldwide Delivery</div>
+                        <div class="feature-desc">We ship across the globe effortlessly.</div>
+                    </div>
+                    <div class="feature-item">
+                        <div class="feature-icon-wrapper"><i class="fas fa-hand-sparkles"></i></div>
+                        <div class="feature-title">Handcrafted</div>
+                        <div class="feature-desc">Intricate handwork by skilled artisans.</div>
+                    </div>
+                    <div class="feature-item">
+                        <div class="feature-icon-wrapper"><i class="fas fa-leaf"></i></div>
+                        <div class="feature-title">Premium Fabric</div>
+                        <div class="feature-desc">High-quality natural fabrics only.</div>
+                    </div>
+                    <div class="feature-item">
+                        <div class="feature-icon-wrapper"><i class="fas fa-headset"></i></div>
+                        <div class="feature-title">Support</div>
+                        <div class="feature-desc">24/7 dedicated designer assistance.</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="story-section">
+            <div class="story-card">
+                <div class="story-img-wrapper"> <img
+                        src="https://raw.githubusercontent.com/ashonbaiju/ziyadesigns1/main/Anarkali.jpg"
+                        alt="Ziya Story"> </div>
+                <div class="story-content">
+                    <h2>Our Story</h2>
+                    <p>ZIYA Designs was born from a deep appreciation for Kerala's rich textile heritage. Our
+                        founder,
+                        inspired by the intricate weaves and vibrant colors of traditional Kerala sarees and
+                        fabrics,
+                        embarked on a journey to bring this legacy to contemporary fashion.</p>
+                    <p>Each piece in our collection is meticulously crafted by skilled artisans who have inherited
+                        centuries-old techniques. We blend these traditional methods with modern design
+                        sensibilities to
+                        create garments that are both timeless and contemporary. Every piece is custom-stitched to
+                        order,
+                        allowing for personalized modifications and perfect fit.</p>
+
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <?php include 'footer.php'; ?>
+
+    <!-- Mobile Bottom App Bar -->
+    <div class="mobile-app-bar">
+        <a href="index.php" class="app-bar-item active"><i class="fas fa-home"></i><span>Home</span></a>
+        <a href="collections.php" class="app-bar-item"><i class="fas fa-search"></i><span>Shop</span></a>
+        <a href="wishlist.php" class="app-bar-item header-wishlist-icon"><i
+                class="far fa-heart"></i><span>Wishlist</span></a>
+        <a href="profile.php" class="app-bar-item"><i class="far fa-user"></i><span>Profile</span></a>
+    </div>
+
+
+
+    <!-- Share Toast Notification -->
+    <div class="share-toast" id="shareToastIndex">Link copied!</div>
+
+    <script src="wishlist.js"></script>
+    <script>
+        // ---------- STICKY PARALLAX HERO LOGIC ----------
+        (function () {
+            const heroSection = document.getElementById('stickyParallaxHero');
+            const foreground = document.getElementById('stickyForeground');
+            const bgLayer = document.getElementById('stickyBgLayer');
+            const bgSlides = document.querySelectorAll('.sticky-bg-slide');
+            const dots = document.querySelectorAll('.dot');
+            const prevBtn = document.querySelector('.prev-btn');
+            const nextBtn = document.querySelector('.next-btn');
+            const slideHeading = document.getElementById('slideHeading');
+            const slideDesc = document.getElementById('slideDesc');
+
+            let currentSlideIdx = 0;
+            const slideData = <?php echo json_encode($hero_slides); ?>;
+
+            function updateStickyParallax() {
+                if (!heroSection || !foreground) return;
+
+                const scrollY = window.scrollY;
+                const heroRect = heroSection.getBoundingClientRect();
+                const heroTop = heroRect.top + scrollY;
+                const heroHeight = heroRect.height;
+
+                // Only calculate if hero is visible or partially visible
+                if (scrollY > heroTop + heroHeight + 100 || scrollY + window.innerHeight < heroTop - 100) return;
+
+                // Create parallax movement for content and background
+                if (scrollY >= heroTop) {
+                    // Increased speed factors for a more "fast-changing" and responsive feel
+                    const translateUp = (scrollY - heroTop) * 0.65;
+                    foreground.style.transform = `translate3d(0, ${translateUp}px, 0)`;
+
+                    const bgTranslate = (scrollY - heroTop) * 0.25;
+                    bgLayer.style.transform = `translate3d(0, ${bgTranslate}px, 0)`;
+                } else {
+                    foreground.style.transform = `translate3d(0, 0, 0)`;
+                    bgLayer.style.transform = `translate3d(0, 0, 0)`;
+                }
+            }
+
+            function showSlide(index) {
+                if (index >= bgSlides.length) index = 0;
+                if (index < 0) index = bgSlides.length - 1;
+
+                const contentDiv = document.getElementById('heroContent');
+                const searchDiv = document.getElementById('heroSearch');
+                contentDiv.classList.add('content-fade-out');
+
+                setTimeout(() => {
+                    bgSlides.forEach((slide, i) => {
+                        slide.classList.toggle('active-bg', i === index);
+                    });
+                    dots.forEach((dot, i) => {
+                        dot.classList.toggle('active', i === index);
+                    });
+
+                    const slide = slideData[index];
+                    if (slide) {
+                        // Display toggle for the whole content box
+                        contentDiv.style.display = parseInt(slide.show_text) ? 'block' : 'none';
+
+                        if (slideHeading) slideHeading.innerText = slide.title;
+                        if (slideDesc) slideDesc.innerText = slide.description;
+
+                        // Custom text logic
+                        let customTextEl = document.getElementById('slideCustomText');
+                        if (slide.custom_text && slide.custom_text.trim() !== '') {
+                            if (!customTextEl) {
+                                customTextEl = document.createElement('div');
+                                customTextEl.id = 'slideCustomText';
+                                customTextEl.className = 'custom-hero-text';
+                                customTextEl.style.marginTop = '15px';
+                                customTextEl.style.fontStyle = 'italic';
+                                customTextEl.style.opacity = '0.9';
+                                contentDiv.insertBefore(customTextEl, searchDiv);
+                            }
+                            customTextEl.innerText = slide.custom_text;
+                            customTextEl.style.display = 'block';
+                        } else if (customTextEl) {
+                            customTextEl.style.display = 'none';
+                        }
+
+                        // Search box toggle
+                        if (searchDiv) searchDiv.style.display = parseInt(slide.show_search) ? 'block' : 'none';
+                    }
+
+                    contentDiv.classList.remove('content-fade-out');
+                    currentSlideIdx = index;
+                }, 500);
+            }
+
+            // Event Listeners
+            let tickingParallax = false;
+            window.addEventListener('scroll', () => {
+                if (!tickingParallax) {
+                    window.requestAnimationFrame(() => {
+                        updateStickyParallax();
+                        tickingParallax = false;
+                    });
+                    tickingParallax = true;
+                }
+            }, { passive: true });
+
+            if (nextBtn) nextBtn.onclick = () => showSlide(currentSlideIdx + 1);
+            if (prevBtn) prevBtn.onclick = () => showSlide(currentSlideIdx - 1);
+            dots.forEach((dot, i) => dot.onclick = () => showSlide(i));
+
+            // Auto-slide
+            let autoSlideInterval = setInterval(() => showSlide(currentSlideIdx + 1), 7000);
+
+            // Pause auto-slide on interaction
+            const resetAutoSlide = () => {
+                clearInterval(autoSlideInterval);
+                autoSlideInterval = setInterval(() => showSlide(currentSlideIdx + 1), 7000);
+            };
+
+            [prevBtn, nextBtn].forEach(btn => btn?.addEventListener('click', resetAutoSlide));
+            dots.forEach(dot => dot.addEventListener('click', resetAutoSlide));
+
+            // Initial call
+            updateStickyParallax();
+        })();
+
+        /* ── Share Button ── */
+        const _shareToast = document.getElementById('shareToastIndex');
+        function _showToast(msg) {
+            _shareToast.textContent = msg;
+            _shareToast.classList.add('show');
+            setTimeout(() => _shareToast.classList.remove('show'), 2500);
+        }
+        document.querySelectorAll('.share-btn').forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+                e.preventDefault();
+                const url = window.location.origin + '/' + btn.dataset.url;
+                const name = btn.dataset.title;
+                if (navigator.share) {
+                    try { await navigator.share({ title: name, text: 'Check out ' + name + ' on ZIYA Designs!', url }); } catch (_) { }
+                } else {
+                    try {
+                        await navigator.clipboard.writeText(url);
+                        _showToast('✓ Link copied to clipboard!');
+                    } catch (_) { _showToast('Copy: ' + url); }
+                }
+            });
+        });
+
+        /* ── Review Carousel Dots (mobile only) ── */
+        (function () {
+            const grid = document.querySelector('.reviews-grid');
+            const dots = document.querySelectorAll('.review-dot');
+            const dotsWrap = document.getElementById('reviewDots');
+
+            // Hide dots on desktop
+            if (!dotsWrap) return;
+            function checkMobile() {
+                dotsWrap.style.display = window.innerWidth <= 768 ? 'flex' : 'none';
+            }
+            checkMobile();
+            window.addEventListener('resize', checkMobile);
+
+            if (!grid || !dots.length) return;
+
+            grid.addEventListener('scroll', () => {
+                const cardWidth = grid.querySelector('.review-card')?.offsetWidth || 1;
+                const idx = Math.round(grid.scrollLeft / (cardWidth + 14)); // 14 = gap
+                dots.forEach((d, i) => d.classList.toggle('active', i === idx));
+            }, { passive: true });
+
+            // Tap dot → scroll to that card
+            dots.forEach((dot, i) => {
+                dot.addEventListener('click', () => {
+                    const card = grid.querySelectorAll('.review-card')[i];
+                    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+                });
+            });
+        })();
+    </script>
+</body>
+
+</html>

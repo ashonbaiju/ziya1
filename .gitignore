@@ -1,0 +1,7 @@
+# Sensitive database credentials
+db.php
+
+# Duplicate folder and macOS metadata
+htdocs/
+__MACOSX/
+.DS_Store
