@@ -68,12 +68,16 @@ if (!empty($search_query)) {
             box-sizing: border-box;
         }
 
+        html,
+        body {
+            overflow-x: hidden;
+        }
+
         body {
             font-family: var(--font-body);
             color: var(--text-color);
             background-color: var(--bg-light);
             line-height: 1.6;
-            overflow-x: hidden;
         }
 
         a {
@@ -855,40 +859,7 @@ if (!empty($search_query)) {
             margin-bottom: 20px;
         }
 
-        /* Footer */
-        .footer {
-            background: #050505;
-            color: #aaa;
-            padding: 80px 0 20px;
-        }
-
-        .footer-container {
-            display: grid;
-            grid-template-columns: 2fr 1fr 1fr 1.5fr;
-            gap: 60px;
-            max-width: 1200px;
-            margin: 0 auto;
-        }
-
-        .footer-heading {
-            font-family: var(--font-heading);
-            color: #fce8cd;
-            font-size: 1.4rem;
-            margin-bottom: 25px;
-        }
-
-        .footer-links a:hover {
-            color: white;
-            padding-left: 5px;
-        }
-
-        .footer-bottom {
-            border-top: 1px solid #1a1a1a;
-            text-align: center;
-            padding-top: 30px;
-            margin-top: 60px;
-            font-size: 0.8rem;
-        }
+        /* Footer styles are managed in footer.php */
 
         @keyframes fadeInUp {
             from {
@@ -924,14 +895,11 @@ if (!empty($search_query)) {
                 grid-template-columns: 1fr;
             }
 
-            .footer-container {
-                grid-template-columns: 1fr;
-            }
-
             .hero-slider {
                 aspect-ratio: 16/9;
             }
 
+            .slide-content h1,
             .slide h1 {
                 font-size: 2.5rem;
             }
@@ -962,16 +930,33 @@ if (!empty($search_query)) {
                 display: flex !important;
                 justify-content: space-between;
                 align-items: center;
-                padding: 15px 20px;
+                padding: 10px 16px;
                 background: #fff;
                 position: sticky;
                 top: 0;
                 z-index: 2000;
-                box-shadow: 0 2px 10px rgba(0, 0, 0, 0.02);
+                box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
             }
 
             .mobile-header .logo img {
-                height: 45px;
+                height: 38px;
+                width: auto;
+                object-fit: contain;
+            }
+
+            .mobile-header-actions {
+                display: flex;
+                gap: 8px;
+                font-size: 1.1rem;
+                align-items: center;
+            }
+
+            .mobile-header-actions a {
+                width: 38px;
+                height: 38px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
             }
 
             .mobile-app-bar {
@@ -1011,67 +996,84 @@ if (!empty($search_query)) {
                 color: var(--accent-color);
             }
 
-            /* Ensure Zylish background works with app */
+            /* Ensure Zylish background works with app (footer.php handles bottom bar clearance) */
             body {
                 background-color: var(--bg-light);
-                padding-bottom: 70px;
+                padding-bottom: 0;
             }
 
             /* ── Hero Slider Mobile ── */
             .hero-slider {
                 width: calc(100% - 16px);
-                margin: 8px auto 25px auto;
-                border-radius: 18px;
-                aspect-ratio: 4 / 3;
-                max-height: 380px;
-                min-height: 240px;
+                margin: 8px auto 24px auto;
+                border-radius: 16px;
+                aspect-ratio: auto;
+                height: auto;
+                min-height: 320px;
+                max-height: 440px;
+                display: flex;
+                align-items: center;
             }
 
-            /* Disable parallax transform on mobile (can cause content clipping) */
+            /* Disable parallax transforms on mobile to prevent clipping */
+            .sticky-bg-layer {
+                transform: none !important;
+            }
+
+            .sticky-bg-slide {
+                top: 0;
+                height: 100%;
+                background-position: center 25% !important;
+            }
+
             .sticky-foreground {
                 will-change: auto;
+                transform: none !important;
+                height: auto;
+                min-height: 320px;
+                padding: 44px 0 42px;
             }
 
             .slide-content {
-                padding: 0 16px;
+                padding: 0 18px;
                 width: 100%;
                 max-width: 100%;
             }
 
             .slide-content h1 {
-                font-size: 1.65rem;
-                margin-bottom: 8px;
+                font-size: 1.75rem;
+                margin-bottom: 10px;
                 letter-spacing: 0.3px;
                 line-height: 1.2;
                 text-shadow: 1px 1px 8px rgba(0, 0, 0, 0.7);
             }
 
             .slide-content p {
-                font-size: 0.78rem;
-                margin-bottom: 12px;
+                font-size: 0.85rem;
+                margin-bottom: 16px;
                 line-height: 1.5;
-                opacity: 0.92;
+                opacity: 0.94;
                 max-width: 100%;
             }
 
-            /* Search bar — full width, compact height */
+            /* Search bar — full width, 16px font avoids iOS auto-zoom */
             .hero-search {
                 max-width: 100%;
-                margin: 6px auto 0;
+                margin: 10px auto 0;
                 padding: 0;
             }
 
             .search-input {
-                padding: 10px 50px 10px 16px;
-                font-size: 0.82rem;
+                padding: 11px 50px 11px 16px;
+                font-size: 16px;
                 border-radius: 50px;
             }
 
             .search-button {
-                width: 34px;
-                height: 34px;
+                width: 36px;
+                height: 36px;
                 right: 5px;
-                font-size: 0.8rem;
+                font-size: 0.85rem;
             }
 
             /* Hide prev/next arrows — users swipe on mobile */
@@ -1081,51 +1083,135 @@ if (!empty($search_query)) {
 
             /* Dots — smaller & sit close to bottom */
             .slider-dots {
-                bottom: 10px;
-                gap: 6px;
+                bottom: 12px;
+                gap: 7px;
             }
 
             .dot {
-                width: 7px;
-                height: 7px;
+                width: 8px;
+                height: 8px;
             }
 
-            /* ── Product Grids ── */
+            /* ── Product Grids & Sections ── */
+            .zylish-arrivals {
+                padding: 36px 0 !important;
+            }
+
+            .zylish-title-wrapper {
+                margin-bottom: 24px !important;
+                padding: 0 16px;
+            }
+
+            .zylish-subtitle {
+                font-size: 0.72rem;
+            }
+
+            .zylish-title {
+                font-size: 1.55rem;
+                line-height: 1.25;
+            }
+
             .zylish-grid {
                 grid-template-columns: repeat(2, 1fr);
+                gap: 18px 12px;
                 padding: 0 12px;
             }
 
+            .zylish-img-container {
+                border-radius: 10px;
+                margin-bottom: 8px;
+            }
+
+            /* Keep action icons always visible & tappable on touch devices */
+            .zylish-actions {
+                transform: translateX(0);
+                opacity: 1;
+                pointer-events: auto;
+                top: 8px;
+                right: 8px;
+                padding: 6px 5px;
+                gap: 8px;
+                background: rgba(255, 255, 255, 0.92);
+            }
+
+            .action-btn,
+            .wishlist-btn-grid {
+                width: 28px;
+                height: 28px;
+                font-size: 0.95rem;
+            }
+
+            .zylish-product-name {
+                font-size: 0.78rem;
+                line-height: 1.35;
+                text-align: center;
+            }
+
+            .zylish-btn-wrapper {
+                margin: 24px 0 8px;
+            }
+
+            .zylish-view-all-btn {
+                padding: 11px 24px;
+                font-size: 0.88rem;
+            }
+
+            .zylish-grid-4 {
+                padding: 0 12px;
+                gap: 12px;
+            }
+
             .zylish-grid-4 .zylish-product-card {
-                flex: 0 0 calc(50% - 10px);
+                flex: 0 0 46%;
+            }
+
+            /* ── Top Collections Marquee ── */
+            .top-collections-section {
+                padding: 38px 0 !important;
+            }
+
+            .collection-circle-item {
+                width: 120px;
+                margin: 0 12px;
+            }
+
+            .circle-img-wrapper {
+                width: 120px;
+                height: 120px;
+                margin-bottom: 10px;
+            }
+
+            .collection-name {
+                font-size: 0.82rem;
+                line-height: 1.3;
             }
 
             /* Reviews — horizontal snap carousel on mobile */
             .reviews-section {
-                padding: 30px 0;
+                padding: 34px 0;
             }
 
             .reviews-title {
                 font-size: 1.5rem;
                 margin-bottom: 20px;
+                padding: 0 12px;
             }
 
             .reviews-subtitle {
                 margin-bottom: 6px;
+                font-size: 0.8rem;
             }
 
             .reviews-grid {
                 display: flex;
                 flex-direction: row;
-                overflow-x: scroll;
+                overflow-x: auto;
                 scroll-snap-type: x mandatory;
                 scrollbar-width: none;
-                gap: 0;
-                padding: 0 20px 16px;
+                gap: 14px;
+                padding: 0 16px 14px;
                 max-width: 100%;
-                /* Fade hint that more cards exist */
-                -webkit-mask-image: linear-gradient(to right, black 80%, transparent 100%);
-                mask-image: linear-gradient(to right, black 80%, transparent 100%);
+                -webkit-overflow-scrolling: touch;
             }
 
             .reviews-grid::-webkit-scrollbar {
@@ -1133,12 +1219,13 @@ if (!empty($search_query)) {
             }
 
             .review-card {
-                flex: 0 0 85vw;
+                flex: 0 0 calc(100vw - 48px);
+                max-width: 340px;
                 scroll-snap-align: center;
                 background: #fff;
                 border-radius: 16px;
                 padding: 20px 18px;
-                margin-right: 14px;
+                margin-right: 0;
                 box-shadow: 0 4px 18px rgba(0, 0, 0, 0.07);
                 text-align: left;
                 align-items: flex-start;
@@ -1150,13 +1237,13 @@ if (!empty($search_query)) {
             }
 
             .review-text {
-                font-size: 0.82rem;
-                line-height: 1.55;
+                font-size: 0.86rem;
+                line-height: 1.6;
                 margin-bottom: 12px;
             }
 
             .review-author {
-                font-size: 0.85rem;
+                font-size: 0.88rem;
             }
 
             /* Dot indicators for the review carousel */
@@ -1164,12 +1251,12 @@ if (!empty($search_query)) {
                 display: flex;
                 justify-content: center;
                 gap: 7px;
-                margin-top: 14px;
+                margin-top: 10px;
             }
 
             .review-dot {
-                width: 7px;
-                height: 7px;
+                width: 8px;
+                height: 8px;
                 border-radius: 50%;
                 background: #ddd;
                 transition: background 0.3s, transform 0.3s;
@@ -1181,27 +1268,58 @@ if (!empty($search_query)) {
                 transform: scale(1.3);
             }
 
-            .features-container {
-                grid-template-columns: repeat(2, 1fr);
+            .features-section {
+                padding: 38px 0;
             }
 
-            .footer-container {
-                grid-template-columns: 1fr;
+            .features-container {
+                grid-template-columns: repeat(2, 1fr);
+                gap: 24px 14px;
+            }
+
+            .feature-icon-wrapper {
+                width: 52px;
+                height: 52px;
+                font-size: 1.15rem;
+                margin-bottom: 12px;
+            }
+
+            .feature-title {
+                font-size: 0.78rem;
+                margin-bottom: 6px;
+            }
+
+            .feature-desc {
+                font-size: 0.74rem;
+            }
+
+            .feature-item:last-child:nth-child(odd) {
+                grid-column: 1 / -1;
+                max-width: 240px;
+                margin: 0 auto;
             }
 
             /* ── Our Story ── */
+            .story-section {
+                padding: 30px 16px 40px;
+            }
+
             .story-card {
                 grid-template-columns: 1fr !important;
                 gap: 0 !important;
             }
 
             .story-img-wrapper {
-                height: 280px !important;
+                height: 240px !important;
                 overflow: hidden;
             }
 
+            .story-img-wrapper img {
+                min-height: 0 !important;
+            }
+
             .story-content {
-                padding: 25px 20px !important;
+                padding: 24px 18px !important;
                 text-align: center !important;
             }
 
@@ -1210,8 +1328,28 @@ if (!empty($search_query)) {
             }
 
             .story-content h2 {
-                font-size: 2rem !important;
-                margin-bottom: 15px !important;
+                font-size: 1.75rem !important;
+                margin-bottom: 12px !important;
+            }
+
+            .story-content p {
+                font-size: 0.88rem;
+                margin-bottom: 14px;
+            }
+        }
+
+        @media (max-width: 360px) {
+            .slide-content h1 {
+                font-size: 1.5rem;
+            }
+
+            .collection-circle-item,
+            .circle-img-wrapper {
+                width: 108px;
+            }
+
+            .circle-img-wrapper {
+                height: 108px;
             }
         }
     </style>
@@ -1223,9 +1361,9 @@ if (!empty($search_query)) {
     <!-- Mobile Header (shown on mobile only) -->
     <div class="mobile-header">
         <div class="logo"><a href="index.php"><img src="logo_new1.png" alt="ZIYA Designs"></a></div>
-        <div style="display:flex; gap:20px; font-size:1.1rem;">
-            <a href="wishlist.php" class="header-wishlist-icon"><i class="far fa-heart"></i></a>
-            <a href="profile.php"><i class="far fa-user"></i></a>
+        <div class="mobile-header-actions">
+            <a href="wishlist.php" class="header-wishlist-icon" aria-label="Wishlist"><i class="far fa-heart"></i></a>
+            <a href="profile.php" aria-label="Profile"><i class="far fa-user"></i></a>
         </div>
     </div>
 
@@ -1401,9 +1539,9 @@ if (!empty($search_query)) {
                 <h2 class="reviews-title">Let customers speak for us</h2>
                 <div class="reviews-grid">
                     <div class="review-card">
-                        <div class="review-stars"><i class="fas fa-star" v-for="i in 5"></i><i
+                        <div class="review-stars"><i class="fas fa-star"></i><i
                                 class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i
-                                class="fas fa-star"></i><i class="fas fa-star"></i></div>
+                                class="fas fa-star"></i></div>
                         <p class="review-text">My favourite boutique in town. I have purchased around 10 dresses
                             from
                             them and each one of them is unique and beautiful. From designs to customer care, they
@@ -1578,6 +1716,12 @@ if (!empty($search_query)) {
             function updateStickyParallax() {
                 if (!heroSection || !foreground) return;
 
+                if (window.innerWidth <= 768) {
+                    foreground.style.transform = '';
+                    bgLayer.style.transform = '';
+                    return;
+                }
+
                 const scrollY = window.scrollY;
                 const heroRect = heroSection.getBoundingClientRect();
                 const heroTop = heroRect.top + scrollY;
@@ -1679,6 +1823,23 @@ if (!empty($search_query)) {
             [prevBtn, nextBtn].forEach(btn => btn?.addEventListener('click', resetAutoSlide));
             dots.forEach(dot => dot.addEventListener('click', resetAutoSlide));
 
+            // Touch swipe support for mobile hero slider
+            if (heroSection) {
+                let touchStartX = 0;
+                let touchEndX = 0;
+                heroSection.addEventListener('touchstart', (e) => {
+                    touchStartX = e.changedTouches[0].screenX;
+                }, { passive: true });
+                heroSection.addEventListener('touchend', (e) => {
+                    touchEndX = e.changedTouches[0].screenX;
+                    const diff = touchStartX - touchEndX;
+                    if (Math.abs(diff) > 50) {
+                        showSlide(diff > 0 ? currentSlideIdx + 1 : currentSlideIdx - 1);
+                        resetAutoSlide();
+                    }
+                }, { passive: true });
+            }
+
             // Initial call
             updateStickyParallax();
         })();
@@ -1693,7 +1854,7 @@ if (!empty($search_query)) {
         document.querySelectorAll('.share-btn').forEach(btn => {
             btn.addEventListener('click', async (e) => {
                 e.preventDefault();
-                const url = window.location.origin + '/' + btn.dataset.url;
+                const url = new URL(btn.dataset.url, window.location.href).href;
                 const name = btn.dataset.title;
                 if (navigator.share) {
                     try { await navigator.share({ title: name, text: 'Check out ' + name + ' on ZIYA Designs!', url }); } catch (_) { }

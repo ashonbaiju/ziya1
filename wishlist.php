@@ -465,6 +465,72 @@ require_once 'db.php';
             .app-bar-item.active {
                 color: var(--accent-color);
             }
+
+            .container {
+                padding: 0 14px;
+            }
+
+            .page-hero {
+                padding: 36px 0 26px;
+                margin-bottom: 28px;
+            }
+
+            .page-hero h1 {
+                font-size: 2.1rem;
+                margin-bottom: 8px;
+            }
+
+            .page-hero p {
+                font-size: 0.72rem;
+                letter-spacing: 1px;
+            }
+
+            .wishlist-grid {
+                grid-template-columns: repeat(2, 1fr);
+                gap: 20px 12px;
+                margin-bottom: 40px;
+            }
+
+            .img-container {
+                margin-bottom: 10px;
+                border-radius: 8px;
+            }
+
+            .remove-btn {
+                top: 8px;
+                right: 8px;
+                width: 32px;
+                height: 32px;
+                font-size: 0.85rem;
+            }
+
+            .product-title {
+                font-size: 0.95rem;
+                line-height: 1.3;
+            }
+
+            .product-price {
+                font-size: 0.72rem;
+            }
+
+            .empty-state {
+                padding: 60px 16px;
+            }
+
+            .empty-state i {
+                font-size: 3.5rem;
+                margin-bottom: 18px;
+            }
+
+            .empty-state h2 {
+                font-size: 1.85rem;
+                margin-bottom: 12px;
+            }
+
+            .btn-shop {
+                padding: 14px 28px;
+                font-size: 0.82rem;
+            }
         }
     </style>
 </head>
@@ -496,6 +562,14 @@ require_once 'db.php';
             </div>
         </section>
     </main>
+
+    <!-- Mobile App Bottom Nav -->
+    <div class="mobile-app-bar">
+        <a href="index.php" class="app-bar-item"><i class="fas fa-home"></i><span>Home</span></a>
+        <a href="collections.php" class="app-bar-item"><i class="fas fa-search"></i><span>Shop</span></a>
+        <a href="wishlist.php" class="app-bar-item active header-wishlist-icon"><i class="fas fa-heart"></i><span>Wishlist</span></a>
+        <a href="profile.php" class="app-bar-item"><i class="far fa-user"></i><span>Profile</span></a>
+    </div>
 
     <?php include 'footer.php'; ?>
 
@@ -580,12 +654,6 @@ require_once 'db.php';
             <a href="contact.php" class="drawer-nav-link"><i class="fas fa-envelope"></i> CONTACT US</a>
         </nav>
     </div>
-</body>
-
-</html>
-
-
-
 </body>
 
 </html>

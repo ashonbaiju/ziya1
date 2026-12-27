@@ -397,110 +397,36 @@ require_once 'db.php';
             .profile-sidebar {
                 display: none;
             }
+        }
 
-            /* On mobile, let's keep it simple for now */
-
+        @media (max-width: 768px) {
             .main-header {
                 display: none !important;
             }
 
-            .mobile-header {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                padding: 12px 20px;
-                background: #fff;
-                position: sticky;
-                top: 0;
-                z-index: 2000;
-                box-shadow: 0 2px 10px rgba(0, 0, 0, 0.02);
-            }
-
-            .mobile-menu-trigger {
-                font-size: 1.25rem;
-                color: #111;
-                cursor: pointer;
-                padding: 5px;
-            }
-
-            /* Side Drawer Styles */
-            .side-drawer-overlay {
-                position: fixed;
-                top: 0;
-                left: 0;
-                width: 100%;
-                height: 100%;
-                background: rgba(0, 0, 0, 0.5);
-                backdrop-filter: blur(4px);
-                z-index: 4000;
-                display: none;
-                opacity: 0;
-                transition: opacity 0.4s;
-            }
-
-            .side-drawer-overlay.active {
-                display: block;
-                opacity: 1;
-            }
-
-            .side-drawer {
-                position: fixed;
-                top: 0;
-                left: -300px;
-                width: 300px;
-                height: 100%;
-                background: #fff;
-                z-index: 4001;
-                transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-                padding: 40px 30px;
-                box-shadow: 10px 0 30px rgba(0, 0, 0, 0.1);
-                display: flex;
-                flex-direction: column;
-            }
-
-            .side-drawer.active {
-                transform: translateX(300px);
-            }
-
-            .drawer-close {
-                align-self: flex-end;
-                font-size: 1.5rem;
-                margin-bottom: 30px;
-                cursor: pointer;
-                color: #888;
-            }
-
-            .drawer-logo {
-                margin-bottom: 40px;
-                text-align: center;
-            }
-
-            .drawer-logo img {
-                height: 50px;
-            }
-
-            .drawer-nav {
-                display: flex;
-                flex-direction: column;
+            .profile-layout {
+                margin-top: 24px;
+                margin-bottom: 36px;
                 gap: 20px;
             }
 
-            .drawer-nav-link {
-                font-size: 1.1rem;
-                font-weight: 600;
-                color: #111;
-                text-decoration: none;
-                display: flex;
-                align-items: center;
-                gap: 15px;
-                padding: 10px 0;
-                border-bottom: 1px solid #f9f9f9;
+            .profile-content {
+                padding: 22px 18px;
+                border-radius: 12px;
             }
 
-            .drawer-nav-link i {
-                width: 20px;
-                color: var(--accent-color);
-                font-size: 1rem;
+            .section-header h1 {
+                font-size: 1.75rem;
+            }
+
+            .info-grid {
+                grid-template-columns: 1fr;
+                gap: 18px;
+            }
+
+            .feature-coming-soon {
+                padding: 24px 16px;
+                margin-top: 24px;
             }
         }
     </style>

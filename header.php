@@ -89,18 +89,35 @@
             display: flex !important;
             justify-content: space-between;
             align-items: center;
-            padding: 15px 20px;
+            padding: 10px 16px;
             background: #fff;
             position: sticky;
             top: 0;
             z-index: 2000;
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.02);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
         }
 
         .mobile-header .logo img {
-            height: 45px;
+            height: 38px;
             width: auto;
             object-fit: contain;
+        }
+
+        .mobile-header-actions {
+            display: flex;
+            gap: 8px;
+            font-size: 1.1rem;
+            align-items: center;
+        }
+
+        .mobile-header-actions a {
+            color: inherit;
+            text-decoration: none;
+            width: 38px;
+            height: 38px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
         }
     }
 </style>
@@ -127,8 +144,8 @@
 
 <div class="mobile-header">
     <div class="logo"><a href="index.php"><img src="logo_new1.png" alt="ZIYA Designs"></a></div>
-    <div style="display:flex; gap:20px; font-size:1.1rem; align-items:center;">
-        <a href="wishlist.php" class="header-wishlist-icon" style="color: inherit; text-decoration: none;"><i class="far fa-heart"></i></a>
-        <a href="profile.php" style="color: inherit; text-decoration: none;"><i class="far fa-user"></i></a>
+    <div class="mobile-header-actions">
+        <a href="wishlist.php" class="header-wishlist-icon" aria-label="Wishlist"><i class="far fa-heart"></i></a>
+        <a href="profile.php" aria-label="Profile"><i class="far fa-user"></i></a>
     </div>
 </div>

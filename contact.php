@@ -243,47 +243,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .mobile-header { display: none; }
         
         @media (max-width: 900px) {
-            .contact-grid { grid-template-columns: 1fr; }
-            
+            .contact-grid { grid-template-columns: 1fr; gap: 36px; }
+        }
+
+        @media (max-width: 768px) {
             .main-header { display: none !important; }
-            .mobile-header {
-                display:flex; 
-                justify-content:space-between; 
-                align-items:center; 
-                padding: 12px 20px; 
-                background: #fff; 
-                position: sticky; 
-                top: 0; 
-                z-index: 2000; 
-                box-shadow: 0 2px 10px rgba(0,0,0,0.02);
-            }
+            .mobile-header .logo img { height: 38px; }
             .mobile-menu-trigger { font-size: 1.25rem; color: #111; cursor: pointer; padding: 5px; }
-            
-            /* Side Drawer Styles */
-            .side-drawer-overlay {
-                position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-                background: rgba(0,0,0,0.5); backdrop-filter: blur(4px);
-                z-index: 4000; display: none; opacity: 0; transition: opacity 0.4s;
-            }
-            .side-drawer-overlay.active { display: block; opacity: 1; }
-            
-            .side-drawer {
-                position: fixed; top: 0; left: -300px; width: 300px; height: 100%;
-                background: #fff; z-index: 4001; transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-                padding: 40px 30px; box-shadow: 10px 0 30px rgba(0,0,0,0.1);
-                display: flex; flex-direction: column;
-            }
-            .side-drawer.active { transform: translateX(300px); }
-            .drawer-close { align-self: flex-end; font-size: 1.5rem; margin-bottom: 30px; cursor: pointer; color: #888; }
-            .drawer-logo { margin-bottom: 40px; text-align: center; }
-            .drawer-logo img { height: 50px; }
-            .drawer-nav { display: flex; flex-direction: column; gap: 20px; }
-            .drawer-nav-link { 
-                font-size: 1.1rem; font-weight: 600; color: #111; text-decoration: none;
-                display: flex; align-items: center; gap: 15px; padding: 10px 0;
-                border-bottom: 1px solid #f9f9f9;
-            }
-            .drawer-nav-link i { width: 20px; color: var(--accent-color); font-size: 1rem; }
+            .page-header { padding: 38px 0; }
+            .page-header h1 { font-size: 2.2rem; margin-bottom: 10px; }
+            .page-header p { font-size: 0.9rem; }
+            .contact-section { padding: 36px 0; }
+            .contact-info h2 { font-size: 1.8rem; margin-bottom: 16px; }
+            .info-item { gap: 14px; margin-bottom: 20px; }
+            .info-icon { width: 44px; height: 44px; flex-shrink: 0; font-size: 1.05rem; }
+            .contact-form-card { padding: 22px 16px; border-radius: 14px; }
+            .form-group input, .form-group textarea { font-size: 16px; }
+            .mobile-app-bar .app-bar-item { font-size: 1.05rem; }
+            .mobile-app-bar .app-bar-item span { font-size: 0.6rem; }
         }
 
         .contact-info h2 {
@@ -477,6 +454,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <div class="info-text">
                             <h4>WhatsApp</h4>
                             <p>Instant support available</p>
+                        </div>
+                    </div>
+
+                    <div class="info-item">
+                        <div class="info-icon"><i class="fab fa-instagram"></i></div>
+                        <div class="info-text">
+                            <h4>Instagram</h4>
+                            <p><a href="https://www.instagram.com/ziya_designs_stories/" target="_blank" rel="noopener noreferrer" style="color: var(--accent-color); text-decoration: none;">@ziya_designs_stories</a></p>
                         </div>
                     </div>
                 </div>

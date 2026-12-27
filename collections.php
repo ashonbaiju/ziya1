@@ -282,50 +282,51 @@ usort($filtered_products, function($a, $b) use ($sort_by) {
             .search-styled { min-width: 200px; }
         }
         @media (max-width: 768px) {
+            html, body { overflow-x: hidden; }
+            .container { padding: 0 14px; }
             .main-header { display: none !important; }
-            .shop-hero h1 { font-size: 3rem; }
-            .controls-wrapper { flex-direction: column; align-items: stretch; }
-            .zylish-grid { grid-template-columns: repeat(2, 1fr); gap: 25px 15px; }
+            .controls-wrapper { flex-direction: column; align-items: stretch; gap: 12px; }
             
             .mobile-header .logo img { height: 38px; }
             .mobile-menu-trigger { font-size: 1.25rem; color: #111; cursor: pointer; padding: 5px; }
 
-            .shop-hero { padding: 60px 0; margin-bottom: 20px; }
-            .shop-hero h1 { font-size: 2.2rem; letter-spacing: -0.5px; }
+            .shop-hero { padding: 36px 0; margin-bottom: 16px; }
+            .shop-hero h1 { font-size: 2.1rem; letter-spacing: -0.5px; margin-bottom: 8px; }
             .shop-hero p { font-size: 0.7rem; letter-spacing: 1px; }
 
-            .shop-controls { padding: 15px 0; margin-bottom: 40px; }
-            .controls-wrapper { gap: 12px; }
-            .filter-group { flex-direction: column; align-items: flex-start; gap: 6px; }
+            .shop-controls { padding: 14px 0; margin-bottom: 24px; }
+            .filter-group { flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; }
             .control-label { font-size: 0.65rem; }
             .select-styled, .search-styled { 
                 width: 100%; 
-                padding: 10px 15px; 
-                font-size: 0.8rem; 
+                padding: 10px 14px; 
+                font-size: 16px; 
+                min-height: 44px;
                 border-radius: 8px;
             }
-            .search-styled { min-width: auto; }
+            .search-styled { min-width: 0; }
 
             .zylish-grid { 
                 grid-template-columns: repeat(2, 1fr); 
-                gap: 25px 12px; 
+                gap: 20px 12px; 
                 padding: 0; 
-                margin-bottom: 80px;
+                margin-bottom: 40px;
             }
-            .zylish-product-name { font-size: 0.8rem; letter-spacing: 0.3px; }
+            .zylish-img-container { margin-bottom: 10px; }
+            .zylish-product-name { font-size: 0.78rem; letter-spacing: 0.3px; line-height: 1.35; }
             
             /* Make actions always visible on mobile/touch */
             .zylish-actions {
                 transform: translateX(0);
                 opacity: 1;
-                top: 10px;
-                right: 10px;
-                padding: 8px 6px;
-                gap: 10px;
-                background: rgba(255, 255, 255, 0.9);
+                top: 8px;
+                right: 8px;
+                padding: 6px 5px;
+                gap: 8px;
+                background: rgba(255, 255, 255, 0.92);
                 pointer-events: auto;
             }
-            .action-btn { width: 28px; height: 28px; font-size: 1rem; }
+            .action-btn { width: 28px; height: 28px; font-size: 0.95rem; }
 
             .mobile-app-bar {
                 position: fixed;
@@ -551,7 +552,7 @@ usort($filtered_products, function($a, $b) use ($sort_by) {
         document.querySelectorAll('.share-btn').forEach(btn => {
             btn.addEventListener('click', async (e) => {
                 e.preventDefault();
-                const url  = window.location.origin + '/' + btn.dataset.url;
+                const url  = new URL(btn.dataset.url, window.location.href).href;
                 const name = btn.dataset.title;
 
                 if (navigator.share) {

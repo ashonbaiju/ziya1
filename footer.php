@@ -161,14 +161,79 @@
         }
     }
 
+    .footer-brand-socials {
+        display: flex;
+        gap: 15px;
+        margin-top: 20px;
+        justify-content: flex-start;
+    }
+
+    .footer-brand-socials a {
+        color: #fff;
+        font-size: 1.25rem;
+        transition: color 0.3s;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.08);
+    }
+
+    .footer-brand-socials a:hover {
+        color: #c49a6c;
+    }
+
     /* Responsive */
     @media (max-width: 768px) {
+        .footer {
+            padding: 45px 0 calc(85px + env(safe-area-inset-bottom));
+        }
+
+        .footer-container {
+            display: block;
+            padding: 0 20px;
+            gap: 0;
+        }
+
+        .footer-brand {
+            margin-bottom: 25px;
+            text-align: center;
+        }
+
+        .footer-brand-socials {
+            justify-content: center;
+        }
+
+        .footer-heading::after {
+            content: none !important;
+        }
+
         .footer-accordion.desktop-view {
             display: none;
         }
 
         .footer-accordion.mobile-view {
             display: block;
+        }
+
+        .footer-accordion-content .footer-links {
+            max-height: none !important;
+            opacity: 1 !important;
+            overflow: visible !important;
+            margin-bottom: 0 !important;
+            gap: 12px;
+        }
+
+        .footer-accordion-content .footer-links a {
+            padding: 4px 0;
+            font-size: 0.92rem;
+        }
+
+        .footer-bottom {
+            margin-top: 28px;
+            padding-top: 20px;
         }
     }
 </style>
@@ -181,16 +246,12 @@
             <h3 class="footer-heading" style="color: #fff; font-size: 1.5rem; letter-spacing: 1px;">ZIYA Designs</h3>
             <p>Celebrating Kerala's heritage through handcrafted elegance and custom-designed garments that blend
                 tradition with modern sophistication.</p>
-            <div style="display: flex; gap: 15px; margin-top: 20px;">
-                <a href="#" style="color: #fff; font-size: 1.2rem; transition: color 0.3s;"
-                    onmouseover="this.style.color='#c49a6c'" onmouseout="this.style.color='#fff'"><i
-                        class="fab fa-instagram"></i></a>
-                <a href="#" style="color: #fff; font-size: 1.2rem; transition: color 0.3s;"
-                    onmouseover="this.style.color='#c49a6c'" onmouseout="this.style.color='#fff'"><i
-                        class="fab fa-facebook"></i></a>
-                <a href="https://wa.me/918078720263" style="color: #fff; font-size: 1.2rem; transition: color 0.3s;"
-                    onmouseover="this.style.color='#c49a6c'" onmouseout="this.style.color='#fff'"><i
-                        class="fab fa-whatsapp"></i></a>
+            <div class="footer-brand-socials">
+                <a href="https://www.instagram.com/ziya_designs_stories/" target="_blank" rel="noopener noreferrer"
+                    aria-label="Instagram"><i class="fab fa-instagram"></i></a>
+                <a href="#" aria-label="Facebook"><i class="fab fa-facebook"></i></a>
+                <a href="https://wa.me/918078720263" target="_blank" rel="noopener noreferrer"
+                    aria-label="WhatsApp"><i class="fab fa-whatsapp"></i></a>
             </div>
         </div>
 
@@ -223,10 +284,10 @@
                         ziyadesigns@gmail.com</a>
                     <a href="tel:+918078720263"><i class="fas fa-phone-alt" style="width: 20px;"></i> +91 80787
                         20263</a>
-                    <a href="https://wa.me/918078720263" style="color: #25D366;"><i class="fab fa-whatsapp"
+                    <a href="https://wa.me/918078720263" target="_blank" rel="noopener noreferrer" style="color: #25D366;"><i class="fab fa-whatsapp"
                             style="width: 20px;"></i> WhatsApp Us</a>
-                    <a href="admin_login.php" style="margin-top: 20px; color: #555;"><i class="fas fa-lock"
-                            style="width: 20px;"></i> Admin</a>
+                    <a href="https://www.instagram.com/ziya_designs_stories/" target="_blank" rel="noopener noreferrer"><i class="fab fa-instagram"
+                            style="width: 20px;"></i> @ziya_designs_stories</a>
                 </div>
             </div>
         </div>
@@ -272,10 +333,10 @@
                             ziyadesigns@gmail.com</a>
                         <a href="tel:+918078720263"><i class="fas fa-phone-alt" style="width: 20px;"></i> +91 80787
                             20263</a>
-                        <a href="https://wa.me/918078720263" style="color: #25D366;"><i class="fab fa-whatsapp"
+                        <a href="https://wa.me/918078720263" target="_blank" rel="noopener noreferrer" style="color: #25D366;"><i class="fab fa-whatsapp"
                                 style="width: 20px;"></i> WhatsApp Us</a>
-                        <a href="admin_login.php" style="margin-top: 10px; color: #555;"><i class="fas fa-lock"
-                                style="width: 20px;"></i> Admin</a>
+                        <a href="https://www.instagram.com/ziya_designs_stories/" target="_blank" rel="noopener noreferrer"><i class="fab fa-instagram"
+                                style="width: 20px;"></i> @ziya_designs_stories</a>
                     </div>
                 </div>
             </div>

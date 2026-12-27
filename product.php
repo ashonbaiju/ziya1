@@ -796,7 +796,7 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
             .product-grid {
                 grid-template-columns: 1fr;
                 gap: 0;
-                margin-bottom: 100px;
+                margin-bottom: 40px;
             }
 
             .container {
@@ -876,12 +876,16 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
             }
 
             .main-image {
-                height: 72vw;
-                /* Proportional to screen width */
-                max-height: 380px;
+                height: auto;
+                aspect-ratio: 4 / 5;
+                max-height: 460px;
                 border-radius: 0;
                 margin-bottom: 12px;
                 box-shadow: none;
+            }
+
+            .main-image img {
+                object-position: center top;
             }
 
             /* Thumbnails — horizontal scroll row */
@@ -999,7 +1003,38 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
             }
 
             .custom-size-body {
-                padding: 20px 16px;
+                padding: 18px 16px;
+            }
+
+            .measurement-guide {
+                grid-template-columns: 1fr;
+                gap: 14px;
+                padding: 16px;
+                margin-bottom: 24px;
+            }
+
+            .size-form {
+                gap: 18px;
+            }
+
+            .measurement-item {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 14px;
+                padding: 16px;
+            }
+
+            .measurement-img {
+                width: 100%;
+                max-width: 180px;
+                height: 140px;
+                margin: 0 auto;
+            }
+
+            .measurement-input input,
+            .measurement-input select,
+            .measurement-input textarea {
+                font-size: 16px;
             }
 
             .custom-size-header {
@@ -1013,6 +1048,13 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
             .form-footer {
                 flex-direction: column;
                 gap: 12px;
+                margin-top: 24px;
+            }
+
+            .btn-submit,
+            .form-footer .custom-size-btn {
+                width: 100%;
+                text-align: center;
             }
 
             /* Side Drawer */
