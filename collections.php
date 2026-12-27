@@ -4,9 +4,10 @@ session_start();
 require_once 'db.php';
 
 // Setup parameters
-$category_filter = isset($_GET['category']) ? $_GET['category'] : '';
-$search_query = isset($_GET['search']) ? $_GET['search'] : '';
-$sort_by = isset($_GET['sort']) ? $_GET['sort'] : 'latest';
+$category_filter = isset($_GET['category']) && is_string($_GET['category']) ? trim($_GET['category']) : '';
+$search_query = isset($_GET['search']) && is_string($_GET['search']) ? trim($_GET['search']) : '';
+$raw_sort = isset($_GET['sort']) && is_string($_GET['sort']) ? $_GET['sort'] : 'latest';
+$sort_by = in_array($raw_sort, ['latest', 'popular', 'name'], true) ? $raw_sort : 'latest';
 
 // Fetch all products to handle filtering in PHP
 $query = "SELECT * FROM products";
@@ -282,7 +283,7 @@ usort($filtered_products, function($a, $b) use ($sort_by) {
             .search-styled { min-width: 200px; }
         }
         @media (max-width: 768px) {
-            html, body { overflow-x: hidden; }
+            body { overflow-x: clip; }
             .container { padding: 0 14px; }
             .main-header { display: none !important; }
             .controls-wrapper { flex-direction: column; align-items: stretch; gap: 12px; }

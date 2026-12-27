@@ -17,9 +17,13 @@ if (!$product) {
 
 // Decode JSON fields
 $gallery_images = json_decode($product['images'] ?? '[]', true);
+if (!is_array($gallery_images)) $gallery_images = [];
 $materials = json_decode($product['materials'] ?? '[]', true);
+if (!is_array($materials)) $materials = [];
 $categories = json_decode($product['categories'] ?? '[]', true);
+if (!is_array($categories)) $categories = [];
 $available_sizes = json_decode($product['available_sizes'] ?? '[]', true);
+if (!is_array($available_sizes)) $available_sizes = [];
 
 // Filter out "Custom" from available sizes if it exists (as it has its own separate modal button)
 $available_sizes = array_filter($available_sizes, function ($size) {
@@ -227,8 +231,6 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
 
         body.modal-open {
             overflow: hidden;
-            touch-action: none;
-            -ms-touch-action: none;
         }
 
         h1,
@@ -508,11 +510,10 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
             background-color: rgba(0, 0, 0, 0.85);
             backdrop-filter: blur(8px);
             z-index: 6000;
-            overflow-y: scroll;
-            /* scroll (not auto) for iOS */
+            overflow-y: auto;
             -webkit-overflow-scrolling: touch;
-            /* smooth momentum scroll on iOS */
             overscroll-behavior: contain;
+            touch-action: pan-y;
             /* prevent background page scroll */
             display: none;
             opacity: 0;
@@ -984,9 +985,9 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
 
             /* Custom size modal — scrollable inner content */
             .custom-size-modal {
-                /* On mobile the modal itself scrolls */
-                overflow-y: scroll;
+                overflow-y: auto;
                 -webkit-overflow-scrolling: touch;
+                touch-action: pan-y;
             }
 
             .custom-size-content {
@@ -1173,7 +1174,7 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
 
                 <div class="order-actions">
                     <h3>Ready to Order?</h3>
-                    <a href="<?php echo $whatsapp_url; ?>" class="whatsapp-btn" target="_blank">
+                    <a href="<?php echo htmlspecialchars($whatsapp_url, ENT_QUOTES, 'UTF-8'); ?>" class="whatsapp-btn" target="_blank" rel="noopener noreferrer">
                         <i class="fab fa-whatsapp"></i> Enquire Now on WhatsApp
                     </a>
                     <button id="addToWishlistBtn" class="whatsapp-btn"
@@ -1499,7 +1500,7 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
             }
 
             const data = Object.fromEntries(formData.entries());
-            const productName = "<?php echo addslashes($product['title']); ?>";
+            const productName = <?php echo json_encode((string)$product['title'], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
 
             // Determine final garment length (if provided)
             let garmentLengthValue = '';
@@ -1560,9 +1561,9 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
         });
         // Wishlist Logic
         const currentProduct = {
-            id: <?php echo $product['id']; ?>,
-            title: "<?php echo addslashes($product['title']); ?>",
-            main_image: "<?php echo addslashes($product['main_image']); ?>",
+            id: <?php echo (int)$product['id']; ?>,
+            title: <?php echo json_encode((string)$product['title'], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>,
+            main_image: <?php echo json_encode((string)$product['main_image'], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>,
             price_text: "Custom Stitched"
         };
 

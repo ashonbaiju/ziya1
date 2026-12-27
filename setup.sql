@@ -51,9 +51,30 @@ CREATE TABLE IF NOT EXISTS site_stats (
     id INT AUTO_INCREMENT PRIMARY KEY,
     page_view VARCHAR(100),
     visitor_ip VARCHAR(100),
-    visit_date DATE DEFAULT (CURRENT_DATE),
+    visit_date DATE DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- 5. Admin Users Table (stores securely hashed passwords)
+CREATE TABLE IF NOT EXISTS admin_users (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(100) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 6. Login Rate-Limiting Table
+CREATE TABLE IF NOT EXISTS login_attempts (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    ip_address VARCHAR(45) NOT NULL,
+    username VARCHAR(100) NOT NULL,
+    attempt_time INT NOT NULL,
+    INDEX idx_login_attempts_ip_user_time (ip_address, username, attempt_time)
+);
+
+-- Initial Admin Account (bcrypt-hashed password; change after first login via Admin -> Security)
+INSERT IGNORE INTO admin_users (username, password_hash) VALUES
+('LIGINMARIYA', '$2y$10$zEeVTS4d4/lD6zso7Hcabu9UlmfCESR3XBpf1H8Yh7ZrhmtOGDFLa');
 
 -- Initial Seed Data (Hero Slides)
 INSERT INTO hero_slides (image_path, title, description, order_rank) VALUES 

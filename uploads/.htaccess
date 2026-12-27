@@ -1,0 +1,16 @@
+# Disable directory listing in uploads
+<IfModule mod_autoindex.c>
+    Options -Indexes
+</IfModule>
+
+# Block execution or access to scripts and active content inside uploads
+# (No php_flag here so it works safely on FastCGI / InfinityFree without 500 errors)
+<FilesMatch "\.(php|php[0-9]|phtml|phar|cgi|pl|py|sh|htaccess|svg|html?|js)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Allow,Deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

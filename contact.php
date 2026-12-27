@@ -1,73 +1,85 @@
 <?php
-session_start();
+require_once 'security.php';
+ziya_start_secure_session();
+ziya_send_security_headers();
 require_once 'db.php';
 
 $message_sent = false;
 $error = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $name = $_POST['name'] ?? '';
-    $email = $_POST['email'] ?? '';
-    $phone = $_POST['phone'] ?? '';
-    $subject = $_POST['subject'] ?? 'General Enquiry';
-    $message = $_POST['message'] ?? '';
-
-    if ($name && $message) {
-        // 1. Save to database
-        $stmt = $pdo->prepare("INSERT INTO enquiries (name, email, phone, subject, message) VALUES (?, ?, ?, ?, ?)");
-        $dbSuccess = $stmt->execute([$name, $email, $phone, $subject, $message]);
-        
-        // 2. Send email notification to baijuashon2@gmail.com
-        $to = "baijuashon2@gmail.com";
-        $email_subject = "New Contact Form Message: " . $subject;
-        
-        // Email body (HTML)
-        $email_message = "
-        <html>
-        <head>
-            <style>
-                body { font-family: Arial, sans-serif; }
-                .container { max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px; }
-                h2 { color: #c49a6c; }
-                .info { margin: 15px 0; }
-                .label { font-weight: bold; color: #333; }
-                .message-box { background: #f9f9f9; padding: 15px; border-radius: 8px; margin-top: 10px; }
-            </style>
-        </head>
-        <body>
-            <div class='container'>
-                <h2>New Enquiry from ZIYA Designs</h2>
-                <div class='info'><span class='label'>Name:</span> " . htmlspecialchars($name) . "</div>
-                <div class='info'><span class='label'>Email:</span> " . htmlspecialchars($email) . "</div>
-                <div class='info'><span class='label'>Phone:</span> " . htmlspecialchars($phone) . "</div>
-                <div class='info'><span class='label'>Subject:</span> " . htmlspecialchars($subject) . "</div>
-                <div class='message-box'>
-                    <span class='label'>Message:</span><br>
-                    " . nl2br(htmlspecialchars($message)) . "
-                </div>
-                <p style='margin-top: 20px; font-size: 12px; color: #888;'>Sent from ZIYA Designs Contact Form</p>
-            </div>
-        </body>
-        </html>
-        ";
-        
-        // Email headers
-        $headers = "MIME-Version: 1.0" . "\r\n";
-        $headers .= "Content-type:text/html;charset=UTF-8" . "\r\n";
-        $headers .= "From: " . ($email ? $email : "noreply@ziyadesigns.com") . "\r\n";
-        $headers .= "Reply-To: " . ($email ? $email : "noreply@ziyadesigns.com") . "\r\n";
-        
-        // Send email
-        $mailSent = mail($to, $email_subject, $email_message, $headers);
-        
-        if ($dbSuccess) {
-            $message_sent = true;
-        } else {
-            $error = 'Failed to save message. Please try again later.';
-        }
-        
+    if (!ziya_verify_csrf()) {
+        $error = 'Invalid security token. Please refresh the page and try again.';
     } else {
-        $error = 'Name and Message are required.';
+        $name = isset($_POST['name']) && is_string($_POST['name']) ? trim($_POST['name']) : '';
+        $email_raw = isset($_POST['email']) && is_string($_POST['email']) ? trim($_POST['email']) : '';
+        $phone = isset($_POST['phone']) && is_string($_POST['phone']) ? trim($_POST['phone']) : '';
+        $subject = isset($_POST['subject']) && is_string($_POST['subject']) ? trim($_POST['subject']) : 'General Enquiry';
+        $message = isset($_POST['message']) && is_string($_POST['message']) ? trim($_POST['message']) : '';
+
+        // Strip CR/LF from single-line header fields to prevent email header injection
+        $subject_clean = str_replace(["\r", "\n"], ' ', substr($subject, 0, 150));
+        $email_clean = ($email_raw !== '' && filter_var($email_raw, FILTER_VALIDATE_EMAIL)) ? str_replace(["\r", "\n"], '', $email_raw) : '';
+
+        if ($name === '' || $message === '') {
+            $error = 'Name and Message are required.';
+        } elseif ($email_raw !== '' && $email_clean === '') {
+            $error = 'Please enter a valid email address.';
+        } elseif (strlen($name) > 150 || strlen($phone) > 50 || strlen($message) > 5000) {
+            $error = 'One or more fields exceed the allowed length.';
+        } else {
+            // 1. Save to database (prepared statement)
+            $stmt = $pdo->prepare("INSERT INTO enquiries (name, email, phone, subject, message) VALUES (?, ?, ?, ?, ?)");
+            $dbSuccess = $stmt->execute([$name, $email_clean, $phone, $subject_clean, $message]);
+
+            // 2. Send email notification (safe fixed From header, validated Reply-To)
+            $to = "baijuashon2@gmail.com";
+            $email_subject = "New Contact Form Message: " . $subject_clean;
+
+            $email_message = "
+            <html>
+            <head>
+                <style>
+                    body { font-family: Arial, sans-serif; }
+                    .container { max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px; }
+                    h2 { color: #c49a6c; }
+                    .info { margin: 15px 0; }
+                    .label { font-weight: bold; color: #333; }
+                    .message-box { background: #f9f9f9; padding: 15px; border-radius: 8px; margin-top: 10px; }
+                </style>
+            </head>
+            <body>
+                <div class='container'>
+                    <h2>New Enquiry from ZIYA Designs</h2>
+                    <div class='info'><span class='label'>Name:</span> " . h($name) . "</div>
+                    <div class='info'><span class='label'>Email:</span> " . h($email_clean) . "</div>
+                    <div class='info'><span class='label'>Phone:</span> " . h($phone) . "</div>
+                    <div class='info'><span class='label'>Subject:</span> " . h($subject_clean) . "</div>
+                    <div class='message-box'>
+                        <span class='label'>Message:</span><br>
+                        " . nl2br(h($message)) . "
+                    </div>
+                    <p style='margin-top: 20px; font-size: 12px; color: #888;'>Sent from ZIYA Designs Contact Form</p>
+                </div>
+            </body>
+            </html>
+            ";
+
+            $headers = "MIME-Version: 1.0\r\n";
+            $headers .= "Content-type:text/html;charset=UTF-8\r\n";
+            $headers .= "From: noreply@ziyadesigns.com\r\n";
+            if ($email_clean !== '') {
+                $headers .= "Reply-To: " . $email_clean . "\r\n";
+            }
+
+            @mail($to, $email_subject, $email_message, $headers);
+
+            if ($dbSuccess) {
+                $message_sent = true;
+            } else {
+                $error = 'Failed to save message. Please try again later.';
+            }
+        }
     }
 }
 
@@ -480,29 +492,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 <p style="color: #e74c3c; margin-bottom: 20px; background: #ffeaea; padding: 10px; border-radius: 8px;"><?php echo htmlspecialchars($error); ?></p>
                             <?php endif; ?>
                             <form action="contact.php" method="POST">
+                                <?= ziya_csrf_field() ?>
                                 <div class="form-row">
                                     <div class="form-group">
                                         <label>Your Name *</label>
-                                        <input type="text" name="name" placeholder="John Doe" required value="<?php echo isset($_POST['name']) ? htmlspecialchars($_POST['name']) : ''; ?>">
+                                        <input type="text" name="name" maxlength="150" placeholder="John Doe" required value="<?= isset($_POST['name']) && is_string($_POST['name']) ? h($_POST['name']) : '' ?>">
                                     </div>
                                     <div class="form-group">
                                         <label>Email Address</label>
-                                        <input type="email" name="email" placeholder="john@example.com" value="<?php echo isset($_POST['email']) ? htmlspecialchars($_POST['email']) : ''; ?>">
+                                        <input type="email" name="email" maxlength="254" placeholder="john@example.com" value="<?= isset($_POST['email']) && is_string($_POST['email']) ? h($_POST['email']) : '' ?>">
                                     </div>
                                 </div>
                                 <div class="form-row">
                                     <div class="form-group">
                                         <label>Phone Number</label>
-                                        <input type="text" name="phone" placeholder="+91 00000 00000" value="<?php echo isset($_POST['phone']) ? htmlspecialchars($_POST['phone']) : ''; ?>">
+                                        <input type="text" name="phone" maxlength="50" placeholder="+91 00000 00000" value="<?= isset($_POST['phone']) && is_string($_POST['phone']) ? h($_POST['phone']) : '' ?>">
                                     </div>
                                     <div class="form-group">
                                         <label>Subject</label>
-                                        <input type="text" name="subject" placeholder="Custom Order / Inquiry" value="<?php echo isset($_POST['subject']) ? htmlspecialchars($_POST['subject']) : 'General Enquiry'; ?>">
+                                        <input type="text" name="subject" maxlength="150" placeholder="Custom Order / Inquiry" value="<?= isset($_POST['subject']) && is_string($_POST['subject']) ? h($_POST['subject']) : 'General Enquiry' ?>">
                                     </div>
                                 </div>
                                 <div class="form-group">
                                     <label>Your Message *</label>
-                                    <textarea name="message" rows="5" placeholder="How can we help you?" required><?php echo isset($_POST['message']) ? htmlspecialchars($_POST['message']) : ''; ?></textarea>
+                                    <textarea name="message" rows="5" maxlength="5000" placeholder="How can we help you?" required><?= isset($_POST['message']) && is_string($_POST['message']) ? h($_POST['message']) : '' ?></textarea>
                                 </div>
                                 <button type="submit" class="btn-send">Send Message</button>
                             </form>

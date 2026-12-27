@@ -26,8 +26,8 @@ $occasional = array_filter($products, function ($p) {
 });
 
 // Search logic
-$search_query = isset($_GET['search']) ? $_GET['search'] : '';
-if (!empty($search_query)) {
+$search_query = isset($_GET['search']) && is_string($_GET['search']) ? trim($_GET['search']) : '';
+if ($search_query !== '') {
     $stmt = $pdo->prepare("SELECT * FROM products WHERE title LIKE ? OR description LIKE ?");
     $stmt->execute(["%$search_query%", "%$search_query%"]);
     $search_results = $stmt->fetchAll();
@@ -68,16 +68,21 @@ if (!empty($search_query)) {
             box-sizing: border-box;
         }
 
-        html,
-        body {
-            overflow-x: hidden;
+        html {
+            overflow-x: clip;
         }
 
         body {
+            overflow-x: clip;
             font-family: var(--font-body);
             color: var(--text-color);
             background-color: var(--bg-light);
             line-height: 1.6;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        main {
+            overflow-x: clip;
         }
 
         a {
@@ -216,6 +221,7 @@ if (!empty($search_query)) {
         }
 
         .slide-content {
+            width: 100%;
             max-width: 800px;
             padding: 0 30px;
             text-align: center;
@@ -244,6 +250,11 @@ if (!empty($search_query)) {
             text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
         }
 
+        .slide-content h1:empty,
+        .slide-content p:empty {
+            display: none;
+        }
+
         .content-fade-out {
             opacity: 0 !important;
             transform: translateY(20px) !important;
@@ -265,13 +276,14 @@ if (!empty($search_query)) {
 
         .search-input {
             width: 100%;
-            padding: 16px 25px;
+            padding: 16px 62px 16px 25px;
             border-radius: 60px;
             border: none;
             font-size: 1rem;
             background: rgba(255, 255, 255, 0.96);
             box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2);
             font-family: var(--font-body);
+            outline: none;
         }
 
         .search-button {
@@ -735,6 +747,8 @@ if (!empty($search_query)) {
             overflow-x: auto;
             scroll-snap-type: x mandatory;
             scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+            touch-action: pan-x pan-y;
             gap: 20px;
             padding: 0 30px;
             max-width: 1500px;
@@ -916,11 +930,6 @@ if (!empty($search_query)) {
         }
 
         @media (max-width: 768px) {
-
-            html,
-            body {
-                overscroll-behavior-y: none;
-            }
 
             .main-header {
                 display: none !important;
@@ -1212,6 +1221,7 @@ if (!empty($search_query)) {
                 padding: 0 16px 14px;
                 max-width: 100%;
                 -webkit-overflow-scrolling: touch;
+                touch-action: pan-x pan-y;
             }
 
             .reviews-grid::-webkit-scrollbar {
@@ -1403,22 +1413,29 @@ if (!empty($search_query)) {
             </div>
 
             <div class="sticky-foreground" id="stickyForeground">
+                <?php
+                $first_slide = $hero_slides[0] ?? [];
+                $first_show_text = !empty($first_slide['show_text'] ?? 1);
+                $first_show_search = !empty($first_slide['show_search'] ?? 1);
+                $first_title = trim((string)($first_slide['title'] ?? "Kerala's Finest Fashion"));
+                $first_desc = trim((string)($first_slide['description'] ?? ''));
+                $first_custom = trim((string)($first_slide['custom_text'] ?? ''));
+                $first_has_text = $first_show_text && ($first_title !== '' || $first_desc !== '' || $first_custom !== '');
+                ?>
                 <div class="slide-content" id="heroContent"
-                    style="<?= ($hero_slides[0]['show_text'] ?? 1) ? '' : 'display: none;' ?>">
-                    <h1 id="slideHeading">
-                        <?= htmlspecialchars($hero_slides[0]['title'] ?? "Kerala's Finest Fashion") ?>
-                    </h1>
-                    <p id="slideDesc"><?= htmlspecialchars($hero_slides[0]['description'] ?? "") ?></p>
+                    style="<?= ($first_show_text || $first_show_search) ? '' : 'display: none;' ?>">
+                    <h1 id="slideHeading" style="<?= ($first_show_text && $first_title !== '') ? '' : 'display: none;' ?>"><?= htmlspecialchars($first_title) ?></h1>
+                    <p id="slideDesc" style="<?= ($first_show_text && $first_desc !== '') ? '' : 'display: none;' ?>"><?= htmlspecialchars($first_desc) ?></p>
 
-                    <?php if (!empty($hero_slides[0]['custom_text'])): ?>
+                    <?php if ($first_custom !== ''): ?>
                         <div id="slideCustomText" class="custom-hero-text"
-                            style="margin-top: 15px; font-style: italic; opacity: 0.9;">
-                            <?= htmlspecialchars($hero_slides[0]['custom_text']) ?>
+                            style="margin-top: 15px; font-style: italic; opacity: 0.9;<?= $first_show_text ? '' : ' display: none;' ?>">
+                            <?= htmlspecialchars($first_custom) ?>
                         </div>
                     <?php endif; ?>
 
                     <div class="hero-search" id="heroSearch"
-                        style="<?= ($hero_slides[0]['show_search'] ?? 1) ? '' : 'display: none;' ?>">
+                        style="<?= $first_show_search ? 'display: flex;' : 'display: none;' ?><?= $first_has_text ? '' : ' margin-top: 0;' ?>">
                         <form action="collections.php" method="GET" class="search-container">
                             <input type="text" name="search" class="search-input"
                                 placeholder="Search for hand-curated styles..."
@@ -1711,7 +1728,7 @@ if (!empty($search_query)) {
             const slideDesc = document.getElementById('slideDesc');
 
             let currentSlideIdx = 0;
-            const slideData = <?php echo json_encode($hero_slides); ?>;
+            const slideData = <?php echo json_encode($hero_slides, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
 
             function updateStickyParallax() {
                 if (!heroSection || !foreground) return;
@@ -1762,15 +1779,28 @@ if (!empty($search_query)) {
 
                     const slide = slideData[index];
                     if (slide) {
-                        // Display toggle for the whole content box
-                        contentDiv.style.display = parseInt(slide.show_text) ? 'block' : 'none';
+                        const showText = Boolean(parseInt(slide.show_text, 10));
+                        const showSearch = Boolean(parseInt(slide.show_search, 10));
+                        const titleText = (slide.title || '').trim();
+                        const descText = (slide.description || '').trim();
+                        const customText = (slide.custom_text || '').trim();
+                        const hasVisibleText = showText && (titleText !== '' || descText !== '' || customText !== '');
 
-                        if (slideHeading) slideHeading.innerText = slide.title;
-                        if (slideDesc) slideDesc.innerText = slide.description;
+                        // Keep container visible if either text or search bar is shown
+                        contentDiv.style.display = (showText || showSearch) ? 'block' : 'none';
+
+                        if (slideHeading) {
+                            slideHeading.innerText = titleText;
+                            slideHeading.style.display = (showText && titleText !== '') ? '' : 'none';
+                        }
+                        if (slideDesc) {
+                            slideDesc.innerText = descText;
+                            slideDesc.style.display = (showText && descText !== '') ? '' : 'none';
+                        }
 
                         // Custom text logic
                         let customTextEl = document.getElementById('slideCustomText');
-                        if (slide.custom_text && slide.custom_text.trim() !== '') {
+                        if (showText && customText !== '') {
                             if (!customTextEl) {
                                 customTextEl = document.createElement('div');
                                 customTextEl.id = 'slideCustomText';
@@ -1780,14 +1810,17 @@ if (!empty($search_query)) {
                                 customTextEl.style.opacity = '0.9';
                                 contentDiv.insertBefore(customTextEl, searchDiv);
                             }
-                            customTextEl.innerText = slide.custom_text;
+                            customTextEl.innerText = customText;
                             customTextEl.style.display = 'block';
                         } else if (customTextEl) {
                             customTextEl.style.display = 'none';
                         }
 
-                        // Search box toggle
-                        if (searchDiv) searchDiv.style.display = parseInt(slide.show_search) ? 'block' : 'none';
+                        // Search box toggle — keep flex layout and exact sizing identical to slide 1
+                        if (searchDiv) {
+                            searchDiv.style.display = showSearch ? 'flex' : 'none';
+                            searchDiv.style.marginTop = hasVisibleText ? '' : '0';
+                        }
                     }
 
                     contentDiv.classList.remove('content-fade-out');

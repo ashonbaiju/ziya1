@@ -1,30 +1,240 @@
 <?php
-session_start();
+require_once 'security.php';
+ziya_start_secure_session();
+ziya_send_security_headers(true);
 require_once 'db.php';
 
-// Authentication check
-if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
-    header('Location: admin_login.php');
-    exit;
-}
-
-// Logout logic
-if (isset($_GET['logout'])) {
-    session_destroy();
-    header('Location: admin_login.php');
-    exit;
-}
+ziya_ensure_security_tables($pdo);
+ziya_require_admin();
 
 $message = '';
 $error = '';
-$active_tab = $_GET['tab'] ?? 'dashboard';
+$allowed_tabs = ['dashboard', 'products', 'slider', 'enquiries', 'security'];
+$requested_tab = isset($_GET['tab']) && is_string($_GET['tab']) ? $_GET['tab'] : 'dashboard';
+$active_tab = in_array($requested_tab, $allowed_tabs, true) ? $requested_tab : 'dashboard';
+
+// --- POST-ONLY STATE-CHANGING ACTIONS (ALL CSRF-PROTECTED) ---
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!ziya_verify_csrf()) {
+        http_response_code(403);
+        $error = 'Invalid security token. Please refresh the page and try again.';
+    } elseif (isset($_POST['logout'])) {
+        ziya_logout_admin();
+        header('Location: admin_login.php?logged_out=1');
+        exit;
+    } elseif (isset($_POST['handle_product'])) {
+        $raw_id = $_POST['product_id'] ?? '';
+        $id = ($raw_id !== '') ? filter_var($raw_id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : null;
+        if ($raw_id !== '' && $id === false) {
+            $error = 'Invalid product ID.';
+        } else {
+            $title = isset($_POST['title']) && is_string($_POST['title']) ? trim($_POST['title']) : '';
+            $desc = isset($_POST['description']) && is_string($_POST['description']) ? trim($_POST['description']) : '';
+            $is_occasional = isset($_POST['is_occasional']) ? 1 : 0;
+            $is_top_collection = isset($_POST['is_top_collection']) ? 1 : 0;
+
+            $raw_materials = isset($_POST['materials']) && is_string($_POST['materials']) ? $_POST['materials'] : '';
+            $raw_categories = isset($_POST['categories']) && is_string($_POST['categories']) ? $_POST['categories'] : '';
+            $allowed_sizes = ['S', 'M', 'L', 'XL', 'XXL', 'Custom'];
+            $posted_sizes = isset($_POST['available_sizes']) && is_array($_POST['available_sizes']) ? $_POST['available_sizes'] : [];
+            $clean_sizes = array_values(array_intersect($posted_sizes, $allowed_sizes));
+
+            $materials = json_encode(array_values(array_filter(array_map('trim', explode("\n", $raw_materials)))));
+            $categories = json_encode(array_values(array_filter(array_map('trim', explode("\n", $raw_categories)))));
+            $available_sizes = json_encode($clean_sizes);
+
+            $main_image = ziya_safe_url(isset($_POST['existing_main_image']) && is_string($_POST['existing_main_image']) ? $_POST['existing_main_image'] : '');
+            $upload_err = null;
+            if (isset($_FILES['main_image']) && is_array($_FILES['main_image'])) {
+                $uploaded_main = ziya_handle_image_upload($_FILES['main_image'], 'prod_', $upload_err);
+                if ($upload_err) {
+                    $error = $upload_err;
+                } elseif ($uploaded_main !== null) {
+                    $main_image = $uploaded_main;
+                }
+            }
+
+            // Handle Gallery Images
+            $existing_gallery_raw = isset($_POST['existing_gallery']) && is_string($_POST['existing_gallery']) ? $_POST['existing_gallery'] : '[]';
+            $decoded_gallery = json_decode($existing_gallery_raw, true);
+            $gallery_paths = [];
+            if (is_array($decoded_gallery)) {
+                foreach ($decoded_gallery as $gp) {
+                    $safe_gp = is_string($gp) ? ziya_safe_url($gp) : '';
+                    if ($safe_gp !== '') {
+                        $gallery_paths[] = $safe_gp;
+                    }
+                }
+            }
+
+            if (!$error && isset($_FILES['gallery_images']) && is_array($_FILES['gallery_images']['name'] ?? null)) {
+                $new_gallery = [];
+                foreach ($_FILES['gallery_images']['name'] as $key => $name) {
+                    $gal_file = [
+                        'name' => $name,
+                        'type' => $_FILES['gallery_images']['type'][$key] ?? '',
+                        'tmp_name' => $_FILES['gallery_images']['tmp_name'][$key] ?? '',
+                        'error' => $_FILES['gallery_images']['error'][$key] ?? UPLOAD_ERR_NO_FILE,
+                        'size' => $_FILES['gallery_images']['size'][$key] ?? 0,
+                    ];
+                    $gal_err = null;
+                    $uploaded_gal = ziya_handle_image_upload($gal_file, 'gal_', $gal_err);
+                    if ($gal_err) {
+                        $error = $gal_err;
+                        break;
+                    }
+                    if ($uploaded_gal !== null) {
+                        $new_gallery[] = $uploaded_gal;
+                    }
+                }
+                if (!$error && !empty($new_gallery)) {
+                    $gallery_paths = $new_gallery;
+                }
+            }
+
+            if (!$error) {
+                if ($title === '' || strlen($title) > 255) {
+                    $error = 'Please enter a valid product title (1–255 characters).';
+                } else {
+                    $gallery_json = json_encode($gallery_paths);
+                    if ($id) {
+                        $stmt = $pdo->prepare("UPDATE products SET title=?, description=?, main_image=?, images=?, materials=?, categories=?, available_sizes=?, is_occasional=?, is_top_collection=? WHERE id=?");
+                        $stmt->execute([$title, $desc, $main_image, $gallery_json, $materials, $categories, $available_sizes, $is_occasional, $is_top_collection, $id]);
+                        $message = "Product updated.";
+                    } else {
+                        $stmt = $pdo->prepare("INSERT INTO products (title, description, main_image, images, materials, categories, available_sizes, is_occasional, is_top_collection) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                        $stmt->execute([$title, $desc, $main_image, $gallery_json, $materials, $categories, $available_sizes, $is_occasional, $is_top_collection]);
+                        $message = "Product added.";
+                    }
+                }
+            }
+        }
+        $active_tab = 'products';
+    } elseif (isset($_POST['delete_product'])) {
+        $del_id = filter_var($_POST['delete_product'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($del_id) {
+            $pdo->prepare("DELETE FROM products WHERE id = ?")->execute([$del_id]);
+            $message = "Product deleted.";
+        } else {
+            $error = 'Invalid product ID.';
+        }
+        $active_tab = 'products';
+    } elseif (isset($_POST['handle_slide'])) {
+        $raw_id = $_POST['slide_id'] ?? '';
+        $id = ($raw_id !== '') ? filter_var($raw_id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : null;
+        if ($raw_id !== '' && $id === false) {
+            $error = 'Invalid slide ID.';
+        } else {
+            $title = isset($_POST['title']) && is_string($_POST['title']) ? trim($_POST['title']) : '';
+            $desc = isset($_POST['description']) && is_string($_POST['description']) ? trim($_POST['description']) : '';
+            $custom_text = isset($_POST['custom_text']) && is_string($_POST['custom_text']) ? trim($_POST['custom_text']) : '';
+            $order = isset($_POST['order_rank']) && is_numeric($_POST['order_rank']) ? (int)$_POST['order_rank'] : 0;
+            $show_text = isset($_POST['show_text']) ? 1 : 0;
+            $show_search = isset($_POST['show_search']) ? 1 : 0;
+
+            $image_url_input = isset($_POST['image_url']) && is_string($_POST['image_url']) ? trim($_POST['image_url']) : '';
+            $existing_img_input = isset($_POST['existing_image']) && is_string($_POST['existing_image']) ? trim($_POST['existing_image']) : '';
+
+            if ($image_url_input !== '') {
+                $image_path = ziya_safe_url($image_url_input);
+                if ($image_path === '') {
+                    $error = 'Image URL must be a valid http(s) URL.';
+                }
+            } else {
+                $image_path = ziya_safe_url($existing_img_input);
+            }
+
+            if (!$error && isset($_FILES['slide_file']) && is_array($_FILES['slide_file'])) {
+                $slide_err = null;
+                $uploaded_slide = ziya_handle_image_upload($_FILES['slide_file'], 'slide_', $slide_err);
+                if ($slide_err) {
+                    $error = $slide_err;
+                } elseif ($uploaded_slide !== null) {
+                    $image_path = $uploaded_slide;
+                }
+            }
+
+            if (!$error) {
+                if ($image_path === '') {
+                    $error = 'Please upload a valid slide image or provide a valid http(s) URL.';
+                } elseif ($id) {
+                    $stmt = $pdo->prepare("UPDATE hero_slides SET title=?, description=?, custom_text=?, image_path=?, order_rank=?, show_text=?, show_search=? WHERE id=?");
+                    $stmt->execute([$title, $desc, $custom_text, $image_path, $order, $show_text, $show_search, $id]);
+                    $message = "Slide updated.";
+                } else {
+                    $stmt = $pdo->prepare("INSERT INTO hero_slides (title, description, custom_text, image_path, order_rank, show_text, show_search) VALUES (?, ?, ?, ?, ?, ?, ?)");
+                    $stmt->execute([$title, $desc, $custom_text, $image_path, $order, $show_text, $show_search]);
+                    $message = "Slide added.";
+                }
+            }
+        }
+        $active_tab = 'slider';
+    } elseif (isset($_POST['delete_slide'])) {
+        $del_id = filter_var($_POST['delete_slide'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($del_id) {
+            $pdo->prepare("DELETE FROM hero_slides WHERE id = ?")->execute([$del_id]);
+            $message = "Slide deleted.";
+        } else {
+            $error = 'Invalid slide ID.';
+        }
+        $active_tab = 'slider';
+    } elseif (isset($_POST['mark_replied'])) {
+        $enq_id = filter_var($_POST['mark_replied'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($enq_id) {
+            $pdo->prepare("UPDATE enquiries SET status = 'Replied' WHERE id = ?")->execute([$enq_id]);
+            $message = "Enquiry marked as replied.";
+        } else {
+            $error = 'Invalid enquiry ID.';
+        }
+        $active_tab = 'enquiries';
+    } elseif (isset($_POST['change_password'])) {
+        $current_password = isset($_POST['current_password']) && is_string($_POST['current_password']) ? $_POST['current_password'] : '';
+        $new_username = isset($_POST['new_username']) && is_string($_POST['new_username']) ? trim($_POST['new_username']) : '';
+        $new_password = isset($_POST['new_password']) && is_string($_POST['new_password']) ? $_POST['new_password'] : '';
+        $confirm_password = isset($_POST['confirm_password']) && is_string($_POST['confirm_password']) ? $_POST['confirm_password'] : '';
+
+        $stmt = $pdo->prepare("SELECT id, username, password_hash FROM admin_users WHERE id = ? LIMIT 1");
+        $stmt->execute([(int)$_SESSION['admin_id']]);
+        $current_admin = $stmt->fetch();
+
+        if (!$current_admin || !password_verify($current_password, (string)$current_admin['password_hash'])) {
+            $error = 'Current password is incorrect.';
+        } elseif ($new_username !== '' && !preg_match('/^[A-Za-z0-9_.-]{3,50}$/', $new_username)) {
+            $error = 'Username must be 3–50 characters using only letters, numbers, dot, underscore, or hyphen.';
+        } elseif ($new_password !== '' && strlen($new_password) < 10) {
+            $error = 'New password must be at least 10 characters long.';
+        } elseif ($new_password !== '' && !hash_equals($new_password, $confirm_password)) {
+            $error = 'New passwords do not match.';
+        } elseif ($new_username === '' && $new_password === '') {
+            $error = 'Please enter a new username or new password to update.';
+        } else {
+            $target_username = ($new_username !== '') ? $new_username : (string)$current_admin['username'];
+            $target_hash = ($new_password !== '') ? password_hash($new_password, PASSWORD_DEFAULT) : (string)$current_admin['password_hash'];
+
+            try {
+                $upd = $pdo->prepare("UPDATE admin_users SET username = ?, password_hash = ? WHERE id = ?");
+                $upd->execute([$target_username, $target_hash, (int)$current_admin['id']]);
+                session_regenerate_id(true);
+                $_SESSION['admin_username'] = $target_username;
+                $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+                $message = 'Admin account credentials updated.';
+            } catch (PDOException $e) {
+                $error = 'Could not update credentials (username may already be taken).';
+            }
+        }
+        $active_tab = 'security';
+    }
+}
 
 // --- STATS CALCULATION ---
-$total_products = $pdo->query("SELECT COUNT(*) FROM products")->fetchColumn();
-$total_enquiries = $pdo->query("SELECT COUNT(*) FROM enquiries")->fetchColumn();
-$unread_enquiries = $pdo->query("SELECT COUNT(*) FROM enquiries WHERE status = 'Pending'")->fetchColumn();
-$total_visitors = $pdo->query("SELECT COUNT(DISTINCT visitor_ip) FROM site_stats")->fetchColumn();
-$today_visitors = $pdo->query("SELECT COUNT(DISTINCT visitor_ip) FROM site_stats WHERE visit_date = CURRENT_DATE")->fetchColumn();
+$today = date('Y-m-d');
+$total_products = (int)$pdo->query("SELECT COUNT(*) FROM products")->fetchColumn();
+$total_enquiries = (int)$pdo->query("SELECT COUNT(*) FROM enquiries")->fetchColumn();
+$unread_enquiries = (int)$pdo->query("SELECT COUNT(*) FROM enquiries WHERE status = 'Pending'")->fetchColumn();
+$total_visitors = (int)$pdo->query("SELECT COUNT(DISTINCT visitor_ip) FROM site_stats")->fetchColumn();
+$today_stmt = $pdo->prepare("SELECT COUNT(DISTINCT visitor_ip) FROM site_stats WHERE visit_date = ?");
+$today_stmt->execute([$today]);
+$today_visitors = (int)$today_stmt->fetchColumn();
 
 // Top Products (by view_count)
 $top_products = $pdo->query("SELECT * FROM products ORDER BY view_count DESC LIMIT 5")->fetchAll();
@@ -33,111 +243,16 @@ $top_products = $pdo->query("SELECT * FROM products ORDER BY view_count DESC LIM
 $all_cats_json = $pdo->query("SELECT categories FROM products")->fetchAll(PDO::FETCH_COLUMN);
 $cat_counts = [];
 foreach ($all_cats_json as $json) {
-    $cats = json_decode($json, true);
+    $cats = json_decode((string)$json, true);
     if (is_array($cats)) {
         foreach ($cats as $c) {
-            $cat_counts[$c] = ($cat_counts[$c] ?? 0) + 1;
+            if (is_string($c) && $c !== '') {
+                $cat_counts[$c] = ($cat_counts[$c] ?? 0) + 1;
+            }
         }
     }
 }
 arsort($cat_counts);
-
-// --- PRODUCT CRUD HANDLERS ---
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['handle_product'])) {
-    $id = $_POST['product_id'] ?? null;
-    $title = $_POST['title'] ?? '';
-    // Price removed as requested
-    $desc = $_POST['description'] ?? '';
-    $is_occasional = isset($_POST['is_occasional']) ? 1 : 0;
-    $is_top_collection = isset($_POST['is_top_collection']) ? 1 : 0;
-    
-    $materials = isset($_POST['materials']) ? json_encode(array_filter(array_map('trim', explode("\n", $_POST['materials'])))) : '[]';
-    $categories = isset($_POST['categories']) ? json_encode(array_filter(array_map('trim', explode("\n", $_POST['categories'])))) : '[]';
-    $available_sizes = isset($_POST['available_sizes']) ? json_encode($_POST['available_sizes']) : '[]';
-
-    $main_image = $_POST['existing_main_image'] ?? '';
-    if (isset($_FILES['main_image']) && $_FILES['main_image']['error'] === UPLOAD_ERR_OK) {
-        $filename = uniqid('prod_') . '.' . pathinfo($_FILES['main_image']['name'], PATHINFO_EXTENSION);
-        if (move_uploaded_file($_FILES['main_image']['tmp_name'], 'uploads/' . $filename)) {
-            $main_image = 'uploads/' . $filename;
-        }
-    }
-
-    // Handle Gallery Images
-    $gallery_paths = $_POST['existing_gallery'] ? json_decode($_POST['existing_gallery'], true) : [];
-    if (isset($_FILES['gallery_images'])) {
-        foreach ($_FILES['gallery_images']['name'] as $key => $name) {
-            if ($_FILES['gallery_images']['error'][$key] === UPLOAD_ERR_OK) {
-                $filename = uniqid('gal_') . '.' . pathinfo($name, PATHINFO_EXTENSION);
-                if (move_uploaded_file($_FILES['gallery_images']['tmp_name'][$key], 'uploads/' . $filename)) {
-                    // Update: Replacing or appending? Let's REPLACE for simplicity, or 
-                    // maybe append if that's what's more intuitive. 
-                    // User said "upload multiple images", usually means a set of gallery images.
-                    // Let's create a NEW array for the new uploads.
-                    if ($key === 0) $gallery_paths = []; // Reset on first upload if any
-                    $gallery_paths[] = 'uploads/' . $filename;
-                }
-            }
-        }
-    }
-    $gallery_json = json_encode($gallery_paths);
-
-    if ($id) {
-        $stmt = $pdo->prepare("UPDATE products SET title=?, description=?, main_image=?, images=?, materials=?, categories=?, available_sizes=?, is_occasional=?, is_top_collection=? WHERE id=?");
-        $stmt->execute([$title, $desc, $main_image, $gallery_json, $materials, $categories, $available_sizes, $is_occasional, $is_top_collection, $id]);
-        $message = "Product updated.";
-    } else {
-        $stmt = $pdo->prepare("INSERT INTO products (title, description, main_image, images, materials, categories, available_sizes, is_occasional, is_top_collection) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$title, $desc, $main_image, $gallery_json, $materials, $categories, $available_sizes, $is_occasional, $is_top_collection]);
-        $message = "Product added.";
-    }
-}
-
-if (isset($_GET['delete_product'])) {
-    $pdo->prepare("DELETE FROM products WHERE id = ?")->execute([$_GET['delete_product']]);
-    $message = "Product deleted.";
-}
-
-// --- SLIDER CRUD HANDLERS ---
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['handle_slide'])) {
-    $id = $_POST['slide_id'] ?? null;
-    $title = $_POST['title'] ?? '';
-    $desc = $_POST['description'] ?? '';
-    $custom_text = $_POST['custom_text'] ?? '';
-    $order = $_POST['order_rank'] ?? 0;
-    
-    $show_text = isset($_POST['show_text']) ? 1 : 0;
-    $show_search = isset($_POST['show_search']) ? 1 : 0;
-    
-    $image_path = $_POST['image_url'] ?: ($_POST['existing_image'] ?? '');
-    
-    if (isset($_FILES['slide_file']) && $_FILES['slide_file']['error'] === UPLOAD_ERR_OK) {
-        $filename = uniqid('slide_') . '.' . pathinfo($_FILES['slide_file']['name'], PATHINFO_EXTENSION);
-        if (move_uploaded_file($_FILES['slide_file']['tmp_name'], 'uploads/' . $filename)) {
-            $image_path = 'uploads/' . $filename;
-        }
-    }
-
-    if ($id) {
-        $stmt = $pdo->prepare("UPDATE hero_slides SET title=?, description=?, custom_text=?, image_path=?, order_rank=?, show_text=?, show_search=? WHERE id=?");
-        $stmt->execute([$title, $desc, $custom_text, $image_path, $order, $show_text, $show_search, $id]);
-        $message = "Slide updated.";
-    } else {
-        $stmt = $pdo->prepare("INSERT INTO hero_slides (title, description, custom_text, image_path, order_rank, show_text, show_search) VALUES (?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$title, $desc, $custom_text, $image_path, $order, $show_text, $show_search]);
-        $message = "Slide added.";
-    }
-}
-
-if (isset($_GET['delete_slide'])) {
-    $pdo->prepare("DELETE FROM hero_slides WHERE id = ?")->execute([$_GET['delete_slide']]);
-    $message = "Slide deleted.";
-}
-
-// --- ENQUIRY HANDLERS ---
-if (isset($_GET['mark_replied'])) {
-    $pdo->prepare("UPDATE enquiries SET status = 'Replied' WHERE id = ?")->execute([$_GET['mark_replied']]);
-}
 
 // Fetch Data
 $products = $pdo->query("SELECT * FROM products ORDER BY created_at DESC")->fetchAll();
@@ -145,17 +260,19 @@ $slides = $pdo->query("SELECT * FROM hero_slides ORDER BY order_rank ASC")->fetc
 $enquiries = $pdo->query("SELECT * FROM enquiries ORDER BY created_at DESC")->fetchAll();
 
 $edit_product = null;
-if (isset($_GET['edit_product'])) {
+$edit_product_id = filter_input(INPUT_GET, 'edit_product', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+if ($edit_product_id) {
     $stmt = $pdo->prepare("SELECT * FROM products WHERE id = ?");
-    $stmt->execute([$_GET['edit_product']]);
-    $edit_product = $stmt->fetch();
+    $stmt->execute([$edit_product_id]);
+    $edit_product = $stmt->fetch() ?: null;
 }
 
 $edit_slide = null;
-if (isset($_GET['edit_slide'])) {
+$edit_slide_id = filter_input(INPUT_GET, 'edit_slide', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+if ($edit_slide_id) {
     $stmt = $pdo->prepare("SELECT * FROM hero_slides WHERE id = ?");
-    $stmt->execute([$_GET['edit_slide']]);
-    $edit_slide = $stmt->fetch();
+    $stmt->execute([$edit_slide_id]);
+    $edit_slide = $stmt->fetch() ?: null;
 }
 ?>
 <!DOCTYPE html>
@@ -179,7 +296,7 @@ if (isset($_GET['edit_slide'])) {
         }
 
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Poppins', sans-serif; background: var(--bg); color: #333; overflow-x: hidden; }
+        body { font-family: 'Poppins', sans-serif; background: var(--bg); color: #333; overflow-x: clip; }
 
         /* Sidebar Wrapper */
         .admin-wrapper { display: flex; min-height: 100vh; }
@@ -191,6 +308,9 @@ if (isset($_GET['edit_slide'])) {
             padding: 30px 0;
             position: fixed;
             height: 100vh;
+            height: 100dvh;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
             left: 0;
             top: 0;
             z-index: 5000;
@@ -549,6 +669,29 @@ if (isset($_GET['edit_slide'])) {
             -webkit-overflow-scrolling: touch;
         }
 
+        .alert-error {
+            background: #fdeaea;
+            color: #c0392b;
+            border: 1px solid #f5c6cb;
+        }
+
+        .inline-action-form {
+            display: inline;
+            margin: 0;
+        }
+
+        .logout-btn {
+            background: none;
+            border: none;
+            width: 100%;
+            text-align: left;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: inherit;
+            color: #ff7675;
+            margin-top: 40px;
+        }
+
         /* Responsive Breakpoints */
         @media (max-width: 1200px) {
             .stats-grid { grid-template-columns: repeat(2, 1fr); }
@@ -602,23 +745,32 @@ if (isset($_GET['edit_slide'])) {
                 <li><a href="?tab=dashboard" class="nav-link <?= $active_tab == 'dashboard' ? 'active' : '' ?>"><i class="fas fa-th-large"></i> Dashboard</a></li>
                 <li><a href="?tab=products" class="nav-link <?= $active_tab == 'products' ? 'active' : '' ?>"><i class="fas fa-shopping-bag"></i> Products</a></li>
                 <li><a href="?tab=slider" class="nav-link <?= $active_tab == 'slider' ? 'active' : '' ?>"><i class="fas fa-image"></i> Hero Slider</a></li>
-                <li><a href="?tab=enquiries" class="nav-link <?= $active_tab == 'enquiries' ? 'active' : '' ?>"><i class="fas fa-envelope"></i> Enquiries <small style="background: red; border-radius: 50%; padding: 2px 6px; font-size: 10px;"><?= $unread_enquiries ?></small></a></li>
-                <li><a href="index.php" class="nav-link" target="_blank"><i class="fas fa-external-link-alt"></i> View Site</a></li>
-                <li><a href="?logout=1" class="nav-link" style="color: #ff7675; margin-top: 50px;"><i class="fas fa-sign-out-alt"></i> Logout</a></li>
+                <li><a href="?tab=enquiries" class="nav-link <?= $active_tab == 'enquiries' ? 'active' : '' ?>"><i class="fas fa-envelope"></i> Enquiries <small style="background: red; border-radius: 50%; padding: 2px 6px; font-size: 10px;"><?= (int)$unread_enquiries ?></small></a></li>
+                <li><a href="?tab=security" class="nav-link <?= $active_tab == 'security' ? 'active' : '' ?>"><i class="fas fa-shield-alt"></i> Security</a></li>
+                <li><a href="index.php" class="nav-link" target="_blank" rel="noopener noreferrer"><i class="fas fa-external-link-alt"></i> View Site</a></li>
+                <li>
+                    <form method="POST" style="margin: 0;">
+                        <?= ziya_csrf_field() ?>
+                        <button type="submit" name="logout" value="1" class="nav-link logout-btn"><i class="fas fa-sign-out-alt"></i> Logout</button>
+                    </form>
+                </li>
             </ul>
         </div>
 
         <!-- Main Content -->
         <main class="main-content">
             <div class="top-header">
-                <h1><?= ucfirst($active_tab) ?></h1>
+                <h1><?= h(ucfirst($active_tab)) ?></h1>
                 <div class="user-info">
-                    <span>Welcome, <strong>Admin</strong></span>
+                    <span>Welcome, <strong><?= h($_SESSION['admin_username'] ?? 'Admin') ?></strong></span>
                 </div>
             </div>
 
             <?php if ($message): ?>
-                <div class="alert alert-success"><?= $message ?></div>
+                <div class="alert alert-success"><?= h($message) ?></div>
+            <?php endif; ?>
+            <?php if ($error): ?>
+                <div class="alert alert-error"><?= h($error) ?></div>
             <?php endif; ?>
 
             <?php if ($active_tab == 'dashboard'): ?>
@@ -655,12 +807,12 @@ if (isset($_GET['edit_slide'])) {
                         <ul class="product-mini-list">
                             <?php foreach ($top_products as $tp): ?>
                                 <li class="product-mini-item">
-                                    <img src="<?= $tp['main_image'] ?>" alt="">
+                                    <img src="<?= h(ziya_safe_url($tp['main_image'] ?? '')) ?>" alt="">
                                     <div class="product-info">
-                                        <h4><?= htmlspecialchars($tp['title']) ?></h4>
+                                        <h4><?= h($tp['title']) ?></h4>
                                         <p>Custom Stitched</p>
                                     </div>
-                                    <span class="badge badge-views"><?= $tp['view_count'] ?> views</span>
+                                    <span class="badge badge-views"><?= (int)$tp['view_count'] ?> views</span>
                                 </li>
                             <?php endforeach; ?>
                         </ul>
@@ -688,14 +840,15 @@ if (isset($_GET['edit_slide'])) {
                         <h2><?= $edit_product ? 'Edit Product' : 'Add New Product' ?></h2>
                     </div>
                     <form method="POST" enctype="multipart/form-data">
+                        <?= ziya_csrf_field() ?>
                         <input type="hidden" name="handle_product" value="1">
-                        <?php if($edit_product): ?><input type="hidden" name="product_id" value="<?= $edit_product['id'] ?>"><?php endif; ?>
-                        <input type="hidden" name="existing_main_image" value="<?= $edit_product['main_image'] ?? '' ?>">
+                        <?php if($edit_product): ?><input type="hidden" name="product_id" value="<?= (int)$edit_product['id'] ?>"><?php endif; ?>
+                        <input type="hidden" name="existing_main_image" value="<?= h(ziya_safe_url($edit_product['main_image'] ?? '')) ?>">
 
                         <div class="form-grid">
                             <div class="form-group">
                                 <label>Title</label>
-                                <input type="text" name="title" required value="<?= htmlspecialchars($edit_product['title'] ?? '') ?>">
+                                <input type="text" name="title" required maxlength="255" value="<?= h($edit_product['title'] ?? '') ?>">
                             </div>
                             <div class="form-group">
                                 <label>Available Sizes <button type="button" onclick="selectAllSizes()" class="btn-select-all">Select All</button></label>
@@ -724,8 +877,8 @@ if (isset($_GET['edit_slide'])) {
                                 <label>Categories (One per line)</label>
                                 <textarea name="categories" rows="2"><?php 
                                     if ($edit_product) {
-                                        $cats = json_decode($edit_product['categories'], true);
-                                        if (is_array($cats)) echo implode("\n", $cats);
+                                        $cats = json_decode((string)$edit_product['categories'], true);
+                                        if (is_array($cats)) echo h(implode("\n", $cats));
                                     }
                                 ?></textarea>
                             </div>
@@ -733,8 +886,8 @@ if (isset($_GET['edit_slide'])) {
                                 <label>Materials Used (One per line)</label>
                                 <textarea name="materials" rows="2"><?php 
                                     if ($edit_product) {
-                                        $mats = json_decode($edit_product['materials'], true);
-                                        if (is_array($mats)) echo implode("\n", $mats);
+                                        $mats = json_decode((string)$edit_product['materials'], true);
+                                        if (is_array($mats)) echo h(implode("\n", $mats));
                                     }
                                 ?></textarea>
                             </div>
@@ -742,16 +895,15 @@ if (isset($_GET['edit_slide'])) {
 
                         <div class="form-grid" style="align-items: center;">
                             <div class="form-group">
-                                <label>Main Image</label>
-                                <input type="file" name="main_image">
-                                <input type="hidden" name="existing_main_image" value="<?= $edit_product['main_image'] ?? '' ?>">
+                                <label>Main Image (JPG, PNG, WEBP, GIF — max 5 MB)</label>
+                                <input type="file" name="main_image" accept="image/jpeg,image/png,image/webp,image/gif">
                             </div>
                             <div class="form-group">
                                 <label>Gallery Images (Select Multiple)</label>
-                                <input type="file" name="gallery_images[]" multiple>
-                                <input type="hidden" name="existing_gallery" value='<?= $edit_product['images'] ?? '[]' ?>'>
-                                <?php if($edit_product && json_decode($edit_product['images'])): ?>
-                                    <small><?= count(json_decode($edit_product['images'])) ?> images currently in gallery</small>
+                                <input type="file" name="gallery_images[]" multiple accept="image/jpeg,image/png,image/webp,image/gif">
+                                <input type="hidden" name="existing_gallery" value="<?= h($edit_product['images'] ?? '[]') ?>">
+                                <?php $gal_list = $edit_product ? json_decode((string)$edit_product['images'], true) : []; if (is_array($gal_list) && count($gal_list) > 0): ?>
+                                    <small><?= count($gal_list) ?> images currently in gallery</small>
                                 <?php endif; ?>
                             </div>
                         </div>
@@ -807,20 +959,24 @@ if (isset($_GET['edit_slide'])) {
                                     $mats = json_decode($p['materials'], true) ?: [];
                                     $search_keywords = strtolower($p['title'] . ' ' . implode(' ', $cats) . ' ' . implode(' ', $mats));
                                 ?>
-                                    <tr class="product-row" data-search="<?= htmlspecialchars($search_keywords) ?>">
-                                        <td><img src="<?= $p['main_image'] ?>" alt=""></td>
+                                    <tr class="product-row" data-search="<?= h($search_keywords) ?>">
+                                        <td><img src="<?= h(ziya_safe_url($p['main_image'] ?? '')) ?>" alt=""></td>
                                         <td>
-                                            <strong><?= htmlspecialchars($p['title']) ?></strong><br>
+                                            <strong><?= h($p['title']) ?></strong><br>
                                             <span style="color: var(--text-muted); font-size: 0.8rem;">Custom Stitched</span>
                                         </td>
                                         <td>
                                             <?php if($p['is_occasional']): ?><span class="badge" style="background:#fff3e0; color:#ef6c00;">Occasional</span><?php endif; ?>
                                             <?php if($p['is_top_collection']): ?><span class="badge" style="background:#e3f2fd; color:#1976d2;">Top</span><?php endif; ?>
                                         </td>
-                                        <td><strong><?= $p['view_count'] ?></strong></td>
+                                        <td><strong><?= (int)$p['view_count'] ?></strong></td>
                                         <td class="actions-cell">
-                                            <a href="?tab=products&edit_product=<?= $p['id'] ?>" class="btn-icon btn-edit"><i class="fas fa-edit"></i></a>
-                                            <a href="?tab=products&delete_product=<?= $p['id'] ?>" class="btn-icon btn-delete" onclick="return confirm('Delete this product?')"><i class="fas fa-trash"></i></a>
+                                            <a href="?tab=products&edit_product=<?= (int)$p['id'] ?>" class="btn-icon btn-edit" title="Edit"><i class="fas fa-edit"></i></a>
+                                            <form method="POST" class="inline-action-form" onsubmit="return confirm('Delete this product?')">
+                                                <?= ziya_csrf_field() ?>
+                                                <input type="hidden" name="delete_product" value="<?= (int)$p['id'] ?>">
+                                                <button type="submit" class="btn-icon btn-delete" title="Delete"><i class="fas fa-trash"></i></button>
+                                            </form>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>
@@ -836,9 +992,10 @@ if (isset($_GET['edit_slide'])) {
                         <h2><?= $edit_slide ? 'Edit Slide' : 'Add New Slide' ?></h2>
                     </div>
                     <form method="POST" enctype="multipart/form-data">
+                        <?= ziya_csrf_field() ?>
                         <input type="hidden" name="handle_slide" value="1">
-                        <?php if($edit_slide): ?><input type="hidden" name="slide_id" value="<?= $edit_slide['id'] ?>"><?php endif; ?>
-                        <input type="hidden" name="existing_image" value="<?= $edit_slide['image_path'] ?? '' ?>">
+                        <?php if($edit_slide): ?><input type="hidden" name="slide_id" value="<?= (int)$edit_slide['id'] ?>"><?php endif; ?>
+                        <input type="hidden" name="existing_image" value="<?= h(ziya_safe_url($edit_slide['image_path'] ?? '')) ?>">
 
                         <div class="form-grid">
                             <div class="form-group">
@@ -885,12 +1042,12 @@ if (isset($_GET['edit_slide'])) {
 
                         <div class="form-grid">
                             <div class="form-group">
-                                <label>Image URL (Remote)</label>
-                                <input type="text" name="image_url" placeholder="https://..." value="<?= (strpos($edit_slide['image_path'] ?? '', 'http') === 0) ? htmlspecialchars($edit_slide['image_path']) : '' ?>">
+                                <label>Image URL (Remote https://)</label>
+                                <input type="text" name="image_url" placeholder="https://..." value="<?= (strpos($edit_slide['image_path'] ?? '', 'http') === 0) ? h(ziya_safe_url($edit_slide['image_path'])) : '' ?>">
                             </div>
                             <div class="form-group">
-                                <label>Or Upload Image (Local)</label>
-                                <input type="file" name="slide_file">
+                                <label>Or Upload Image (JPG, PNG, WEBP, GIF — max 5 MB)</label>
+                                <input type="file" name="slide_file" accept="image/jpeg,image/png,image/webp,image/gif">
                             </div>
                         </div>
 
@@ -913,12 +1070,16 @@ if (isset($_GET['edit_slide'])) {
                             <tbody>
                                 <?php foreach ($slides as $s): ?>
                                     <tr>
-                                        <td><img src="<?= $s['image_path'] ?>" style="width: 120px; height: 60px;"></td>
-                                        <td><?= htmlspecialchars($s['title']) ?></td>
-                                        <td><?= $s['order_rank'] ?></td>
+                                        <td><img src="<?= h(ziya_safe_url($s['image_path'] ?? '')) ?>" style="width: 120px; height: 60px;"></td>
+                                        <td><?= h($s['title']) ?></td>
+                                        <td><?= (int)$s['order_rank'] ?></td>
                                         <td class="actions-cell">
-                                            <a href="?tab=slider&edit_slide=<?= $s['id'] ?>" class="btn-icon btn-edit"><i class="fas fa-edit"></i></a>
-                                            <a href="?tab=slider&delete_slide=<?= $s['id'] ?>" class="btn-icon btn-delete" onclick="return confirm('Delete this slide?')"><i class="fas fa-trash"></i></a>
+                                            <a href="?tab=slider&edit_slide=<?= (int)$s['id'] ?>" class="btn-icon btn-edit" title="Edit"><i class="fas fa-edit"></i></a>
+                                            <form method="POST" class="inline-action-form" onsubmit="return confirm('Delete this slide?')">
+                                                <?= ziya_csrf_field() ?>
+                                                <input type="hidden" name="delete_slide" value="<?= (int)$s['id'] ?>">
+                                                <button type="submit" class="btn-icon btn-delete" title="Delete"><i class="fas fa-trash"></i></button>
+                                            </form>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>
@@ -957,20 +1118,57 @@ if (isset($_GET['edit_slide'])) {
                                         </td>
                                         <td>
                                             <span class="badge" style="background: <?= $e['status'] == 'Pending' ? '#fff9db' : '#e3f2fd' ?>; color: <?= $e['status'] == 'Pending' ? '#f08c00' : '#1976d2' ?>;">
-                                                <?= $e['status'] ?>
+                                                <?= h($e['status']) ?>
                                             </span>
                                         </td>
                                         <td class="actions-cell">
                                             <?php if($e['status'] == 'Pending'): ?>
-                                                <a href="?tab=enquiries&mark_replied=<?= $e['id'] ?>" class="btn-icon btn-edit" title="Mark Replied"><i class="fas fa-check"></i></a>
+                                                <form method="POST" class="inline-action-form">
+                                                    <?= ziya_csrf_field() ?>
+                                                    <input type="hidden" name="mark_replied" value="<?= (int)$e['id'] ?>">
+                                                    <button type="submit" class="btn-icon btn-edit" title="Mark Replied"><i class="fas fa-check"></i></button>
+                                                </form>
                                             <?php endif; ?>
-                                            <a href="mailto:<?= $e['email'] ?>" class="btn-icon btn-edit" style="background: #e9ecef; color: #495057;"><i class="fas fa-reply"></i></a>
+                                            <?php $safe_email = filter_var($e['email'] ?? '', FILTER_VALIDATE_EMAIL); ?>
+                                            <?php if ($safe_email): ?>
+                                                <a href="mailto:<?= h($safe_email) ?>" class="btn-icon btn-edit" style="background: #e9ecef; color: #495057;" title="Reply by Email"><i class="fas fa-reply"></i></a>
+                                            <?php endif; ?>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>
                             </tbody>
                         </table>
                     </div>
+                </div>
+
+            <?php elseif ($active_tab == 'security'): ?>
+                <!-- Security / Admin Credentials Management -->
+                <div class="panel" style="max-width: 600px;">
+                    <div class="panel-header"><h2>Account Security</h2></div>
+                    <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 20px;">
+                        Update your administrator username or password. Passwords are stored securely with strong one-way hashing (bcrypt/Argon2).
+                    </p>
+                    <form method="POST" autocomplete="off">
+                        <?= ziya_csrf_field() ?>
+                        <input type="hidden" name="change_password" value="1">
+                        <div class="form-group">
+                            <label>Current Password *</label>
+                            <input type="password" name="current_password" required maxlength="1024" autocomplete="current-password">
+                        </div>
+                        <div class="form-group">
+                            <label>New Username (optional, leave blank to keep <strong><?= h($_SESSION['admin_username'] ?? '') ?></strong>)</label>
+                            <input type="text" name="new_username" minlength="3" maxlength="50" pattern="[A-Za-z0-9_.\-]{3,50}" autocomplete="off">
+                        </div>
+                        <div class="form-group">
+                            <label>New Password (optional, min 10 characters)</label>
+                            <input type="password" name="new_password" minlength="10" maxlength="1024" autocomplete="new-password">
+                        </div>
+                        <div class="form-group">
+                            <label>Confirm New Password</label>
+                            <input type="password" name="confirm_password" minlength="10" maxlength="1024" autocomplete="new-password">
+                        </div>
+                        <button type="submit" class="btn-action">Update Credentials</button>
+                    </form>
                 </div>
             <?php endif; ?>
 

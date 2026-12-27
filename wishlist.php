@@ -611,22 +611,42 @@ require_once 'db.php';
             grid.innerHTML = '';
 
             items.forEach(item => {
+                const safeId = Number(item.id) || 0;
+                const safeImg = (typeof item.main_image === 'string' && /^(https?:\/\/|uploads\/)/i.test(item.main_image)) ? item.main_image : '';
+
                 const card = document.createElement('div');
                 card.className = 'product-card';
-                card.innerHTML = `
-                    <button class="remove-btn" onclick="removeItem(${item.id})">
-                        <i class="fas fa-times"></i>
-                    </button>
-                    <a href="product.php?id=${item.id}">
-                        <div class="img-container">
-                            <img src="${item.main_image}" alt="${item.title}">
-                        </div>
-                        <div class="product-info">
-                            <span class="product-title">${item.title}</span>
-                            <span class="product-price">${item.price_text || 'Custom Stitched'}</span>
-                        </div>
-                    </a>
-                `;
+
+                const removeBtn = document.createElement('button');
+                removeBtn.className = 'remove-btn';
+                removeBtn.innerHTML = '<i class="fas fa-times"></i>';
+                removeBtn.addEventListener('click', () => removeItem(safeId));
+
+                const link = document.createElement('a');
+                link.href = 'product.php?id=' + encodeURIComponent(safeId);
+
+                const imgWrap = document.createElement('div');
+                imgWrap.className = 'img-container';
+                const img = document.createElement('img');
+                img.src = safeImg;
+                img.alt = String(item.title || '');
+                imgWrap.appendChild(img);
+
+                const info = document.createElement('div');
+                info.className = 'product-info';
+                const title = document.createElement('span');
+                title.className = 'product-title';
+                title.textContent = String(item.title || '');
+                const price = document.createElement('span');
+                price.className = 'product-price';
+                price.textContent = String(item.price_text || 'Custom Stitched');
+                info.appendChild(title);
+                info.appendChild(price);
+
+                link.appendChild(imgWrap);
+                link.appendChild(info);
+                card.appendChild(removeBtn);
+                card.appendChild(link);
                 grid.appendChild(card);
             });
         }
