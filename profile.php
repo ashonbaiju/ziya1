@@ -485,11 +485,6 @@ require_once 'db.php';
                     <p style="color: #999; font-size: 0.9rem; margin-top: 10px;">We are migrating your previous orders
                         to our new platform. Please check back next week.</p>
                 </div>
-
-                <div style="margin-top: 50px; text-align: center;">
-                    <a href="admin.php" style="font-size: 0.85rem; color: #999; text-decoration: underline;">Switch to
-                        Admin Dashboard</a>
-                </div>
             </div>
         </div>
     </main>

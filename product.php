@@ -37,7 +37,7 @@ if ($product['main_image'] && !in_array($product['main_image'], $gallery_images)
 }
 
 // WhatsApp Link
-$whatsapp_number = "918590443672";
+$whatsapp_number = "918078720263";
 $actual_link = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http") . "://$_SERVER[HTTP_HOST]$_SERVER[REQUEST_URI]";
 $message = "I'm interested in " . $product['title'] . ". Can you provide more details? (Product URL: " . $actual_link . ")";
 $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($message);
