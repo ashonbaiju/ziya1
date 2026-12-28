@@ -5,11 +5,12 @@ ziya_send_security_headers(true);
 require_once 'db.php';
 
 ziya_ensure_security_tables($pdo);
+ziya_ensure_reviews_table($pdo);
 ziya_require_admin();
 
 $message = '';
 $error = '';
-$allowed_tabs = ['dashboard', 'products', 'slider', 'enquiries', 'security'];
+$allowed_tabs = ['dashboard', 'products', 'slider', 'enquiries', 'reviews', 'security'];
 $requested_tab = isset($_GET['tab']) && is_string($_GET['tab']) ? $_GET['tab'] : 'dashboard';
 $active_tab = in_array($requested_tab, $allowed_tabs, true) ? $requested_tab : 'dashboard';
 
@@ -187,6 +188,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Invalid enquiry ID.';
         }
         $active_tab = 'enquiries';
+    } elseif (isset($_POST['toggle_review_status'])) {
+        $rev_id = filter_var($_POST['toggle_review_status'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($rev_id) {
+            $stmt = $pdo->prepare("SELECT product_id, status FROM reviews WHERE id = ? LIMIT 1");
+            $stmt->execute([$rev_id]);
+            $rev = $stmt->fetch();
+            if ($rev) {
+                $new_status = ($rev['status'] === 'Approved') ? 'Hidden' : 'Approved';
+                $pdo->prepare("UPDATE reviews SET status = ? WHERE id = ?")->execute([$new_status, $rev_id]);
+                if (!empty($rev['product_id'])) {
+                    ziya_recalculate_product_rating($pdo, (int)$rev['product_id']);
+                }
+                $message = 'Review ' . ($new_status === 'Approved' ? 'approved and visible.' : 'hidden from public site.');
+            }
+        } else {
+            $error = 'Invalid review ID.';
+        }
+        $active_tab = 'reviews';
+    } elseif (isset($_POST['delete_review'])) {
+        $rev_id = filter_var($_POST['delete_review'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($rev_id) {
+            $stmt = $pdo->prepare("SELECT product_id FROM reviews WHERE id = ? LIMIT 1");
+            $stmt->execute([$rev_id]);
+            $rev = $stmt->fetch();
+            if ($rev) {
+                $pdo->prepare("DELETE FROM reviews WHERE id = ?")->execute([$rev_id]);
+                if (!empty($rev['product_id'])) {
+                    ziya_recalculate_product_rating($pdo, (int)$rev['product_id']);
+                }
+                $message = 'Review deleted.';
+            }
+        } else {
+            $error = 'Invalid review ID.';
+        }
+        $active_tab = 'reviews';
     } elseif (isset($_POST['change_password'])) {
         $current_password = isset($_POST['current_password']) && is_string($_POST['current_password']) ? $_POST['current_password'] : '';
         $new_username = isset($_POST['new_username']) && is_string($_POST['new_username']) ? trim($_POST['new_username']) : '';
@@ -231,6 +267,7 @@ $today = date('Y-m-d');
 $total_products = (int)$pdo->query("SELECT COUNT(*) FROM products")->fetchColumn();
 $total_enquiries = (int)$pdo->query("SELECT COUNT(*) FROM enquiries")->fetchColumn();
 $unread_enquiries = (int)$pdo->query("SELECT COUNT(*) FROM enquiries WHERE status = 'Pending'")->fetchColumn();
+$total_reviews = (int)$pdo->query("SELECT COUNT(*) FROM reviews")->fetchColumn();
 $total_visitors = (int)$pdo->query("SELECT COUNT(DISTINCT visitor_ip) FROM site_stats")->fetchColumn();
 $today_stmt = $pdo->prepare("SELECT COUNT(DISTINCT visitor_ip) FROM site_stats WHERE visit_date = ?");
 $today_stmt->execute([$today]);
@@ -258,6 +295,7 @@ arsort($cat_counts);
 $products = $pdo->query("SELECT * FROM products ORDER BY created_at DESC")->fetchAll();
 $slides = $pdo->query("SELECT * FROM hero_slides ORDER BY order_rank ASC")->fetchAll();
 $enquiries = $pdo->query("SELECT * FROM enquiries ORDER BY created_at DESC")->fetchAll();
+$reviews_all = $pdo->query("SELECT r.*, p.title AS product_title FROM reviews r LEFT JOIN products p ON p.id = r.product_id ORDER BY r.id DESC")->fetchAll();
 
 $edit_product = null;
 $edit_product_id = filter_input(INPUT_GET, 'edit_product', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -746,6 +784,7 @@ if ($edit_slide_id) {
                 <li><a href="?tab=products" class="nav-link <?= $active_tab == 'products' ? 'active' : '' ?>"><i class="fas fa-shopping-bag"></i> Products</a></li>
                 <li><a href="?tab=slider" class="nav-link <?= $active_tab == 'slider' ? 'active' : '' ?>"><i class="fas fa-image"></i> Hero Slider</a></li>
                 <li><a href="?tab=enquiries" class="nav-link <?= $active_tab == 'enquiries' ? 'active' : '' ?>"><i class="fas fa-envelope"></i> Enquiries <small style="background: red; border-radius: 50%; padding: 2px 6px; font-size: 10px;"><?= (int)$unread_enquiries ?></small></a></li>
+                <li><a href="?tab=reviews" class="nav-link <?= $active_tab == 'reviews' ? 'active' : '' ?>"><i class="fas fa-star"></i> Reviews <small style="background: var(--accent); color: #fff; border-radius: 50%; padding: 2px 6px; font-size: 10px;"><?= (int)$total_reviews ?></small></a></li>
                 <li><a href="?tab=security" class="nav-link <?= $active_tab == 'security' ? 'active' : '' ?>"><i class="fas fa-shield-alt"></i> Security</a></li>
                 <li><a href="index.php" class="nav-link" target="_blank" rel="noopener noreferrer"><i class="fas fa-external-link-alt"></i> View Site</a></li>
                 <li>
@@ -1136,6 +1175,68 @@ if ($edit_slide_id) {
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            <?php elseif ($active_tab == 'reviews'): ?>
+                <!-- Customer Reviews Moderation -->
+                <div class="panel">
+                    <div class="panel-header"><h2>Customer Reviews (Site &amp; Products)</h2></div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Type</th>
+                                    <th>Customer</th>
+                                    <th>Rating</th>
+                                    <th>Review</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($reviews_all as $rv): ?>
+                                    <tr>
+                                        <td><?= $rv['created_at'] ? h(date('d M Y', strtotime($rv['created_at']))) : '-' ?></td>
+                                        <td>
+                                            <?php if (!empty($rv['product_id'])): ?>
+                                                <a href="product.php?id=<?= (int)$rv['product_id'] ?>#reviews" target="_blank" rel="noopener noreferrer" style="color: var(--accent); text-decoration: none;">
+                                                    <?= h($rv['product_title'] ?: ('Product #' . (int)$rv['product_id'])) ?>
+                                                </a>
+                                            <?php else: ?>
+                                                <span class="badge" style="background: #f3ece1; color: #7a5c38;">Site Review</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td><strong><?= h($rv['customer_name']) ?></strong></td>
+                                        <td style="color: #f5b400; white-space: nowrap;"><?= ziya_render_stars((float)$rv['rating']) ?></td>
+                                        <td><p style="font-size: 0.85rem; max-width: 320px; margin: 0;"><?= nl2br(h($rv['comment'])) ?></p></td>
+                                        <td>
+                                            <span class="badge" style="background: <?= $rv['status'] === 'Approved' ? '#e8f7ee' : '#f1f3f5' ?>; color: <?= $rv['status'] === 'Approved' ? '#1f6b3a' : '#6c757d' ?>;">
+                                                <?= h($rv['status']) ?>
+                                            </span>
+                                        </td>
+                                        <td class="actions-cell">
+                                            <form method="POST" class="inline-action-form">
+                                                <?= ziya_csrf_field() ?>
+                                                <input type="hidden" name="toggle_review_status" value="<?= (int)$rv['id'] ?>">
+                                                <button type="submit" class="btn-icon btn-edit" title="<?= $rv['status'] === 'Approved' ? 'Hide Review' : 'Approve Review' ?>">
+                                                    <i class="fas <?= $rv['status'] === 'Approved' ? 'fa-eye-slash' : 'fa-check' ?>"></i>
+                                                </button>
+                                            </form>
+                                            <form method="POST" class="inline-action-form" onsubmit="return confirm('Delete this review permanently?')">
+                                                <?= ziya_csrf_field() ?>
+                                                <input type="hidden" name="delete_review" value="<?= (int)$rv['id'] ?>">
+                                                <button type="submit" class="btn-icon btn-delete" title="Delete Review"><i class="fas fa-trash"></i></button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                                <?php if (empty($reviews_all)): ?>
+                                    <tr><td colspan="7" style="text-align: center; color: #999; padding: 30px;">No customer reviews yet.</td></tr>
+                                <?php endif; ?>
                             </tbody>
                         </table>
                     </div>

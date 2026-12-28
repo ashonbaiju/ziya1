@@ -346,3 +346,76 @@ function ziya_handle_image_upload(array $file, string $prefix, ?string &$errorMs
 
     return 'uploads/' . $filename;
 }
+
+function ziya_ensure_reviews_table(PDO $pdo): void
+{
+    $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+
+    if ($driver === 'sqlite') {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS reviews (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER DEFAULT NULL,
+            customer_name TEXT NOT NULL,
+            rating INTEGER NOT NULL,
+            comment TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'Approved',
+            visitor_ip TEXT DEFAULT '',
+            created_ts INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )");
+        $pdo->exec("CREATE INDEX IF NOT EXISTS idx_reviews_product_status ON reviews (product_id, status, id)");
+    } else {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS reviews (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            product_id INT DEFAULT NULL,
+            customer_name VARCHAR(120) NOT NULL,
+            rating TINYINT NOT NULL,
+            comment TEXT NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'Approved',
+            visitor_ip VARCHAR(45) DEFAULT '',
+            created_ts INT NOT NULL DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_reviews_product_status (product_id, status, id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    }
+}
+
+function ziya_can_submit_review(PDO $pdo, string $ip): bool
+{
+    $cutoff = time() - 600; // max 5 reviews per IP per 10 minutes
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM reviews WHERE visitor_ip = ? AND created_ts >= ?");
+    $stmt->execute([substr($ip, 0, 45), $cutoff]);
+    return (int)$stmt->fetchColumn() < 5;
+}
+
+function ziya_recalculate_product_rating(PDO $pdo, int $productId): void
+{
+    if ($productId <= 0) {
+        return;
+    }
+    $stmt = $pdo->prepare("SELECT COUNT(*) AS cnt, COALESCE(AVG(rating), 0) AS avg_rating FROM reviews WHERE product_id = ? AND status = 'Approved'");
+    $stmt->execute([$productId]);
+    $row = $stmt->fetch();
+
+    $count = (int)($row['cnt'] ?? 0);
+    $avg = $count > 0 ? round((float)$row['avg_rating'], 1) : 0.0;
+
+    $upd = $pdo->prepare("UPDATE products SET rating = ?, review_count = ? WHERE id = ?");
+    $upd->execute([$avg, $count, $productId]);
+}
+
+function ziya_render_stars(float $rating): string
+{
+    $rating = max(0.0, min(5.0, $rating));
+    $html = '';
+    for ($i = 1; $i <= 5; $i++) {
+        if ($rating >= $i - 0.25) {
+            $html .= '<i class="fas fa-star"></i>';
+        } elseif ($rating >= $i - 0.75) {
+            $html .= '<i class="fas fa-star-half-alt"></i>';
+        } else {
+            $html .= '<i class="far fa-star"></i>';
+        }
+    }
+    return $html;
+}

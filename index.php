@@ -1,7 +1,47 @@
 <?php
 // index.php - Main dynamic landing page
-session_start();
+require_once 'security.php';
+ziya_start_secure_session();
+ziya_send_security_headers();
 require_once 'db.php';
+
+ziya_ensure_reviews_table($pdo);
+
+// Handle Site / Boutique Review Submission (CSRF + validation + IP rate limit + PRG)
+$site_review_error = '';
+$site_review_added = isset($_GET['site_review_added']) && $_GET['site_review_added'] === '1';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_site_review'])) {
+    $client_ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    if (!ziya_verify_csrf()) {
+        $site_review_error = 'Invalid security token. Please refresh the page and try again.';
+    } elseif (!ziya_can_submit_review($pdo, $client_ip)) {
+        $site_review_error = 'Too many reviews submitted recently. Please wait a few minutes and try again.';
+    } else {
+        $sr_name = isset($_POST['reviewer_name']) && is_string($_POST['reviewer_name']) ? trim($_POST['reviewer_name']) : '';
+        $sr_rating = isset($_POST['rating']) ? filter_var($_POST['rating'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 5]]) : false;
+        $sr_comment = isset($_POST['comment']) && is_string($_POST['comment']) ? trim($_POST['comment']) : '';
+
+        if (strlen($sr_name) < 2 || strlen($sr_name) > 120) {
+            $site_review_error = 'Please enter your name (2–120 characters).';
+        } elseif ($sr_rating === false) {
+            $site_review_error = 'Please select a star rating from 1 to 5.';
+        } elseif (strlen($sr_comment) < 5 || strlen($sr_comment) > 1500) {
+            $site_review_error = 'Please write a short review (5–1500 characters).';
+        } else {
+            $ins = $pdo->prepare("INSERT INTO reviews (product_id, customer_name, rating, comment, status, visitor_ip, created_ts) VALUES (NULL, ?, ?, ?, 'Approved', ?, ?)");
+            $ins->execute([$sr_name, (int)$sr_rating, $sr_comment, substr($client_ip, 0, 45), time()]);
+            header('Location: index.php?site_review_added=1#reviews');
+            exit;
+        }
+    }
+}
+
+// Fetch approved site/boutique reviews
+$site_reviews = $pdo->query("SELECT id, customer_name, rating, comment, created_at FROM reviews WHERE product_id IS NULL AND status = 'Approved' ORDER BY id DESC LIMIT 12")->fetchAll();
+$site_stats_row = $pdo->query("SELECT COUNT(*) AS cnt, COALESCE(AVG(rating), 0) AS avg_rating FROM reviews WHERE product_id IS NULL AND status = 'Approved'")->fetch();
+$site_review_count = (int)($site_stats_row['cnt'] ?? 0);
+$site_avg_rating = $site_review_count > 0 ? round((float)$site_stats_row['avg_rating'], 1) : 0.0;
 
 // Centralized tracking handled in db.php
 
@@ -741,6 +781,133 @@ if ($search_query !== '') {
             font-size: 0.95rem;
         }
 
+        /* Site Review Form & Button */
+        .site-review-actions {
+            margin-top: 26px;
+        }
+
+        .write-review-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: #111;
+            color: #fff;
+            border: none;
+            padding: 12px 26px;
+            border-radius: 8px;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .write-review-btn:hover {
+            background: var(--accent-color);
+            transform: translateY(-2px);
+        }
+
+        .site-review-form-wrap {
+            max-width: 620px;
+            margin: 24px auto 0;
+            background: #fff;
+            border: 1px solid #ece4d8;
+            border-radius: 14px;
+            padding: 26px 24px;
+            text-align: left;
+            box-shadow: 0 8px 26px rgba(0, 0, 0, 0.05);
+        }
+
+        .site-review-form-wrap h3 {
+            font-family: 'Cormorant Garamond', serif;
+            font-size: 1.7rem;
+            margin: 0 0 16px;
+            color: #111;
+        }
+
+        .site-review-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            margin-bottom: 14px;
+        }
+
+        .site-review-field label {
+            display: block;
+            font-size: 0.84rem;
+            font-weight: 500;
+            color: #333;
+            margin-bottom: 6px;
+        }
+
+        .site-review-field input[type="text"],
+        .site-review-field textarea {
+            width: 100%;
+            padding: 11px 14px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 0.95rem;
+            box-sizing: border-box;
+        }
+
+        .site-review-field input:focus,
+        .site-review-field textarea:focus {
+            outline: none;
+            border-color: var(--accent-color);
+            box-shadow: 0 0 0 3px rgba(196, 154, 108, 0.14);
+        }
+
+        .site-star-picker {
+            display: inline-flex;
+            flex-direction: row-reverse;
+            gap: 6px;
+            align-items: center;
+            height: 44px;
+        }
+
+        .site-star-picker input {
+            position: absolute;
+            opacity: 0;
+            width: 1px;
+            height: 1px;
+        }
+
+        .site-star-picker label {
+            cursor: pointer;
+            font-size: 1.6rem;
+            color: #d6d0c4;
+            margin: 0;
+            transition: color 0.15s ease, transform 0.15s ease;
+        }
+
+        .site-star-picker label:hover,
+        .site-star-picker label:hover ~ label,
+        .site-star-picker input:checked ~ label {
+            color: #ffc107;
+        }
+
+        .site-review-alert {
+            max-width: 620px;
+            margin: 0 auto 18px;
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            text-align: left;
+        }
+
+        .site-review-alert.success {
+            background: #e8f7ee;
+            color: #1f6b3a;
+            border: 1px solid #b9e4c9;
+        }
+
+        .site-review-alert.error {
+            background: #fdeaea;
+            color: #b52b27;
+            border: 1px solid #f5c6cb;
+        }
+
         /* Occasional Collections (Zylish Grid 4) */
         .zylish-grid-4 {
             display: flex;
@@ -1256,6 +1423,24 @@ if ($search_query !== '') {
                 font-size: 0.88rem;
             }
 
+            .site-review-form-wrap {
+                margin: 20px 14px 0;
+                padding: 20px 16px;
+            }
+
+            .site-review-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .site-review-field input[type="text"],
+            .site-review-field textarea {
+                font-size: 16px;
+            }
+
+            .site-review-alert {
+                margin: 0 14px 16px;
+            }
+
             /* Dot indicators for the review carousel */
             .review-dots {
                 display: flex;
@@ -1550,43 +1735,80 @@ if ($search_query !== '') {
         </section>
 
         <!-- Reviews -->
-        <section class="reviews-section">
+        <section id="reviews" class="reviews-section">
             <div class="container">
-                <div class="reviews-subtitle">from 3714 reviews</div>
-                <h2 class="reviews-title">Let customers speak for us</h2>
-                <div class="reviews-grid">
-                    <div class="review-card">
-                        <div class="review-stars"><i class="fas fa-star"></i><i
-                                class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i
-                                class="fas fa-star"></i></div>
-                        <p class="review-text">My favourite boutique in town. I have purchased around 10 dresses
-                            from
-                            them and each one of them is unique and beautiful. From designs to customer care, they
-                            are
-                            one of the best.</p>
-                        <div class="review-author">Sneha R Menon</div>
-                    </div>
-                    <div class="review-card">
-                        <div class="review-stars"><i class="fas fa-star"></i><i class="fas fa-star"></i><i
-                                class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i></div>
-                        <p class="review-text">Perfect place for all nursing mothers and maternity wears. Customized
-                            a
-                            dress for sister's wedding. Perfect stiching. Highly recommended.</p>
-                        <div class="review-author">Princy Xavier</div>
-                    </div>
-                    <div class="review-card">
-                        <div class="review-stars"><i class="fas fa-star"></i><i class="fas fa-star"></i><i
-                                class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i></div>
-                        <p class="review-text">Trendy best fit collections available at affordable pricing.... I
-                            recommend this to all buyers...</p>
-                        <div class="review-author">Suresh M</div>
-                    </div>
+                <div class="reviews-subtitle">
+                    <?php if ($site_review_count > 0): ?>
+                        <?= number_format($site_avg_rating, 1) ?> / 5 from <?= $site_review_count ?> customer <?= $site_review_count === 1 ? 'review' : 'reviews' ?>
+                    <?php else: ?>
+                        Share your experience with ZIYA Designs
+                    <?php endif; ?>
                 </div>
-                <!-- Mobile review carousel dots (hidden via JS on desktop) -->
-                <div class="review-dots" id="reviewDots">
-                    <div class="review-dot active"></div>
-                    <div class="review-dot"></div>
-                    <div class="review-dot"></div>
+                <h2 class="reviews-title">Let customers speak for us</h2>
+
+                <?php if ($site_review_added): ?>
+                    <div class="site-review-alert success">Thank you for reviewing ZIYA Designs! Your review is now live.</div>
+                <?php endif; ?>
+                <?php if ($site_review_error): ?>
+                    <div class="site-review-alert error"><?= h($site_review_error) ?></div>
+                <?php endif; ?>
+
+                <?php if (!empty($site_reviews)): ?>
+                    <div class="reviews-grid">
+                        <?php foreach ($site_reviews as $sr): ?>
+                            <div class="review-card">
+                                <div class="review-stars"><?= ziya_render_stars((float)$sr['rating']) ?></div>
+                                <p class="review-text"><?= nl2br(h($sr['comment'])) ?></p>
+                                <div class="review-author"><?= h($sr['customer_name']) ?></div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                    <!-- Mobile review carousel dots (hidden via JS on desktop) -->
+                    <div class="review-dots" id="reviewDots">
+                        <?php foreach ($site_reviews as $i => $sr): ?>
+                            <div class="review-dot<?= $i === 0 ? ' active' : '' ?>"></div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php else: ?>
+                    <p style="color: #777; font-size: 0.95rem; margin: 10px 0 0;">No reviews yet. Be the first to review our boutique!</p>
+                <?php endif; ?>
+
+                <div class="site-review-actions">
+                    <button type="button" class="write-review-btn" onclick="toggleSiteReviewForm()">
+                        <i class="far fa-edit"></i> Write a Review
+                    </button>
+                </div>
+
+                <div id="siteReviewFormWrap" class="site-review-form-wrap" style="display: <?= $site_review_error ? 'block' : 'none' ?>;">
+                    <h3>Share Your Experience</h3>
+                    <form method="POST" action="index.php#reviews">
+                        <?= ziya_csrf_field() ?>
+                        <input type="hidden" name="submit_site_review" value="1">
+                        <div class="site-review-grid">
+                            <div class="site-review-field">
+                                <label for="siteReviewerName">Your Name *</label>
+                                <input type="text" id="siteReviewerName" name="reviewer_name" required minlength="2" maxlength="120" placeholder="Enter your name" value="<?= isset($_POST['reviewer_name']) && is_string($_POST['reviewer_name']) && $site_review_error ? h($_POST['reviewer_name']) : '' ?>">
+                            </div>
+                            <div class="site-review-field">
+                                <label>Your Rating *</label>
+                                <div class="site-star-picker" role="radiogroup" aria-label="Star rating">
+                                    <?php $site_picked = isset($_POST['rating']) && $site_review_error ? (int)$_POST['rating'] : 5; ?>
+                                    <?php for ($s = 5; $s >= 1; $s--): ?>
+                                        <input type="radio" id="site-star-<?= $s ?>" name="rating" value="<?= $s ?>" <?= $site_picked === $s ? 'checked' : '' ?> required>
+                                        <label for="site-star-<?= $s ?>" title="<?= $s ?> star<?= $s > 1 ? 's' : '' ?>"><i class="fas fa-star"></i></label>
+                                    <?php endfor; ?>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="site-review-field">
+                            <label for="siteReviewComment">Your Review *</label>
+                            <textarea id="siteReviewComment" name="comment" rows="3" required minlength="5" maxlength="1500" placeholder="Tell others about your experience with ZIYA Designs..."><?= isset($_POST['comment']) && is_string($_POST['comment']) && $site_review_error ? h($_POST['comment']) : '' ?></textarea>
+                        </div>
+                        <div style="display: flex; gap: 12px; margin-top: 14px; flex-wrap: wrap;">
+                            <button type="submit" class="write-review-btn">Submit Review</button>
+                            <button type="button" class="write-review-btn" style="background: #eee; color: #333;" onclick="toggleSiteReviewForm(false)">Cancel</button>
+                        </div>
+                    </form>
                 </div>
             </div>
         </section>
@@ -1899,6 +2121,16 @@ if ($search_query !== '') {
                 }
             });
         });
+
+        function toggleSiteReviewForm(forceOpen) {
+            const wrap = document.getElementById('siteReviewFormWrap');
+            if (!wrap) return;
+            const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : (wrap.style.display === 'none' || wrap.style.display === '');
+            wrap.style.display = shouldOpen ? 'block' : 'none';
+            if (shouldOpen) {
+                wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        }
 
         /* ── Review Carousel Dots (mobile only) ── */
         (function () {

@@ -1,5 +1,10 @@
 <?php
+require_once 'security.php';
+ziya_start_secure_session();
+ziya_send_security_headers();
 require_once 'db.php';
+
+ziya_ensure_reviews_table($pdo);
 
 $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
 
@@ -13,6 +18,53 @@ $product = $stmt->fetch();
 
 if (!$product) {
     die("Product not found.");
+}
+
+// Handle product review submission (CSRF + validation + IP rate limiting + PRG)
+$review_error = '';
+$review_added = isset($_GET['review_added']) && $_GET['review_added'] === '1';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_review'])) {
+    $client_ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    if (!ziya_verify_csrf()) {
+        $review_error = 'Invalid security token. Please refresh the page and try again.';
+    } elseif (!ziya_can_submit_review($pdo, $client_ip)) {
+        $review_error = 'Too many reviews submitted recently. Please wait a few minutes and try again.';
+    } else {
+        $r_name = isset($_POST['reviewer_name']) && is_string($_POST['reviewer_name']) ? trim($_POST['reviewer_name']) : '';
+        $r_rating = isset($_POST['rating']) ? filter_var($_POST['rating'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 5]]) : false;
+        $r_comment = isset($_POST['comment']) && is_string($_POST['comment']) ? trim($_POST['comment']) : '';
+
+        if (strlen($r_name) < 2 || strlen($r_name) > 120) {
+            $review_error = 'Please enter your name (2–120 characters).';
+        } elseif ($r_rating === false) {
+            $review_error = 'Please select a star rating from 1 to 5.';
+        } elseif (strlen($r_comment) < 5 || strlen($r_comment) > 1500) {
+            $review_error = 'Please write a short review (5–1500 characters).';
+        } else {
+            $ins = $pdo->prepare("INSERT INTO reviews (product_id, customer_name, rating, comment, status, visitor_ip, created_ts) VALUES (?, ?, ?, ?, 'Approved', ?, ?)");
+            $ins->execute([$id, $r_name, (int)$r_rating, $r_comment, substr($client_ip, 0, 45), time()]);
+            ziya_recalculate_product_rating($pdo, $id);
+
+            header('Location: product.php?id=' . $id . '&review_added=1#reviews');
+            exit;
+        }
+    }
+}
+
+// Fetch approved reviews for this product
+$rev_stmt = $pdo->prepare("SELECT id, customer_name, rating, comment, created_at FROM reviews WHERE product_id = ? AND status = 'Approved' ORDER BY id DESC");
+$rev_stmt->execute([$id]);
+$product_reviews = $rev_stmt->fetchAll();
+
+$live_review_count = count($product_reviews);
+$live_rating = 0.0;
+if ($live_review_count > 0) {
+    $sum = 0;
+    foreach ($product_reviews as $pr) {
+        $sum += (int)$pr['rating'];
+    }
+    $live_rating = round($sum / $live_review_count, 1);
 }
 
 // Decode JSON fields
@@ -38,9 +90,7 @@ if ($product['main_image'] && !in_array($product['main_image'], $gallery_images)
 
 // WhatsApp Link
 $whatsapp_number = "918078720263";
-$actual_link = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http") . "://$_SERVER[HTTP_HOST]$_SERVER[REQUEST_URI]";
-$message = "I'm interested in " . $product['title'] . ". Can you provide more details? (Product URL: " . $actual_link . ")";
-$whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($message);
+$actual_link = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http") . "://" . ($_SERVER['HTTP_HOST'] ?? '') . ($_SERVER['REQUEST_URI'] ?? '');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -1058,6 +1108,359 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
                 text-align: center;
             }
 
+            .product-reviews-section {
+                padding: 36px 16px 40px;
+                margin-top: 20px;
+            }
+
+            .reviews-header-row {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 14px;
+            }
+
+            .product-review-form-card {
+                padding: 20px 16px;
+            }
+
+            .review-form-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .enquiry-modal-card {
+                width: 100%;
+                min-height: 100%;
+                margin: 0;
+                border-radius: 0;
+                padding-bottom: 80px;
+            }
+
+            .enquiry-modal-body {
+                padding: 20px 16px;
+            }
+
+            .enquiry-field input,
+            .enquiry-field select,
+            .enquiry-field textarea {
+                font-size: 16px;
+            }
+
+            .product-review-form-card input,
+            .product-review-form-card textarea {
+                font-size: 16px;
+            }
+        }
+
+        /* ===== PRODUCT REVIEWS SECTION ===== */
+        .rating-link {
+            text-decoration: none;
+            color: inherit;
+            display: inline-flex;
+        }
+
+        .rating-link:hover span {
+            color: var(--accent-color);
+            text-decoration: underline;
+        }
+
+        .product-reviews-section {
+            border-top: 1px solid #eee;
+            padding: 56px 0 70px;
+            margin-top: 10px;
+        }
+
+        .reviews-header-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 20px;
+            margin-bottom: 32px;
+        }
+
+        .reviews-header-row h2 {
+            font-size: 2.2rem;
+            margin: 0 0 6px;
+        }
+
+        .reviews-avg-line {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: #666;
+            font-size: 0.92rem;
+        }
+
+        .reviews-avg-line .avg-stars {
+            color: #f5b400;
+            font-size: 1rem;
+        }
+
+        .review-alert {
+            padding: 12px 16px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            font-size: 0.9rem;
+        }
+
+        .review-alert-success {
+            background: #e8f7ee;
+            color: #1f6b3a;
+            border: 1px solid #b9e4c9;
+        }
+
+        .review-alert-error {
+            background: #fdeaea;
+            color: #b52b27;
+            border: 1px solid #f5c6cb;
+        }
+
+        .product-review-form-card {
+            background: #faf7f2;
+            border: 1px solid #eee6d9;
+            border-radius: 14px;
+            padding: 28px;
+            margin-bottom: 36px;
+        }
+
+        .product-review-form-card h3 {
+            font-size: 1.55rem;
+            margin: 0 0 18px;
+        }
+
+        .review-form-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 18px;
+            margin-bottom: 16px;
+        }
+
+        .review-field label {
+            display: block;
+            font-size: 0.85rem;
+            font-weight: 500;
+            margin-bottom: 6px;
+            color: #333;
+        }
+
+        .review-field input[type="text"],
+        .review-field textarea {
+            width: 100%;
+            padding: 11px 14px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 0.95rem;
+            background: #fff;
+            box-sizing: border-box;
+        }
+
+        .review-field input:focus,
+        .review-field textarea:focus {
+            outline: none;
+            border-color: var(--accent-color);
+            box-shadow: 0 0 0 3px rgba(196, 154, 108, 0.12);
+        }
+
+        /* Interactive 1-5 Star Rating Picker */
+        .star-picker {
+            display: inline-flex;
+            flex-direction: row-reverse;
+            gap: 6px;
+            align-items: center;
+            height: 44px;
+        }
+
+        .star-picker input {
+            position: absolute;
+            opacity: 0;
+            width: 1px;
+            height: 1px;
+        }
+
+        .star-picker label {
+            cursor: pointer;
+            font-size: 1.65rem;
+            color: #d6d0c4;
+            margin: 0;
+            transition: color 0.15s ease, transform 0.15s ease;
+        }
+
+        .star-picker label:hover,
+        .star-picker label:hover ~ label,
+        .star-picker input:checked ~ label {
+            color: #f5b400;
+        }
+
+        .star-picker label:hover {
+            transform: scale(1.12);
+        }
+
+        .review-submit-btn {
+            background: #111;
+            color: #fff;
+            border: none;
+            padding: 12px 28px;
+            border-radius: 8px;
+            font-family: inherit;
+            font-weight: 500;
+            font-size: 0.92rem;
+            cursor: pointer;
+            transition: background 0.25s, transform 0.25s;
+            margin-top: 12px;
+        }
+
+        .review-submit-btn:hover {
+            background: var(--accent-color);
+            transform: translateY(-1px);
+        }
+
+        .reviews-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+            gap: 20px;
+        }
+
+        .product-review-card {
+            background: #fff;
+            border: 1px solid #eee;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.03);
+        }
+
+        .prc-top {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+
+        .prc-avatar {
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            background: #faf7f2;
+            color: var(--accent-color);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            font-size: 0.95rem;
+            flex-shrink: 0;
+            border: 1px solid #eadcc8;
+        }
+
+        .prc-meta strong {
+            display: block;
+            font-size: 0.92rem;
+            color: #111;
+        }
+
+        .prc-meta small {
+            color: #999;
+            font-size: 0.76rem;
+        }
+
+        .prc-stars {
+            color: #f5b400;
+            font-size: 0.88rem;
+            margin-bottom: 10px;
+        }
+
+        .prc-comment {
+            font-size: 0.9rem;
+            color: #555;
+            line-height: 1.6;
+            margin: 0;
+            word-break: break-word;
+        }
+
+        .no-reviews-box {
+            text-align: center;
+            padding: 36px 20px;
+            background: #fafafa;
+            border: 1px dashed #e2e2e2;
+            border-radius: 12px;
+            color: #777;
+        }
+
+        /* ===== WHATSAPP ENQUIRY ADDRESS MODAL ===== */
+        .enquiry-modal-card {
+            background: #fff;
+            width: 92%;
+            max-width: 560px;
+            margin: 48px auto;
+            border-radius: 14px;
+            overflow: hidden;
+            box-shadow: 0 24px 50px rgba(0, 0, 0, 0.28);
+        }
+
+        .enquiry-modal-body {
+            padding: 26px 28px;
+        }
+
+        .enquiry-product-pill {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            background: #faf7f2;
+            border: 1px solid #eee5d8;
+            border-radius: 10px;
+            padding: 10px 12px;
+            margin-bottom: 20px;
+        }
+
+        .enquiry-product-pill img {
+            width: 48px;
+            height: 60px;
+            object-fit: cover;
+            border-radius: 6px;
+            flex-shrink: 0;
+        }
+
+        .enquiry-product-pill strong {
+            display: block;
+            font-size: 0.92rem;
+            color: #111;
+        }
+
+        .enquiry-product-pill span {
+            font-size: 0.78rem;
+            color: #777;
+        }
+
+        .enquiry-field {
+            margin-bottom: 16px;
+        }
+
+        .enquiry-field label {
+            display: block;
+            font-size: 0.85rem;
+            font-weight: 500;
+            margin-bottom: 6px;
+            color: #222;
+        }
+
+        .enquiry-field input,
+        .enquiry-field select,
+        .enquiry-field textarea {
+            width: 100%;
+            padding: 11px 13px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 0.95rem;
+            box-sizing: border-box;
+        }
+
+        .enquiry-field input:focus,
+        .enquiry-field select:focus,
+        .enquiry-field textarea:focus {
+            outline: none;
+            border-color: #25D366;
+            box-shadow: 0 0 0 3px rgba(37, 211, 102, 0.12);
+        }
+
             /* Side Drawer */
             .side-drawer-overlay {
                 position: fixed;
@@ -1127,18 +1530,18 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
             <!-- Right: Details -->
             <div class="details">
                 <h1><?php echo htmlspecialchars($product['title']); ?></h1>
-                <div class="rating">
-                    <div>
-                        <?php
-                        $full_stars = floor($product['rating']);
-                        for ($i = 0; $i < $full_stars; $i++)
-                            echo '<i class="fas fa-star"></i>';
-                        if ($product['rating'] > $full_stars)
-                            echo '<i class="fas fa-star-half-alt"></i>';
-                        ?>
+                <a href="#reviews" class="rating-link">
+                    <div class="rating">
+                        <div><?= ziya_render_stars($live_rating) ?></div>
+                        <span>
+                            <?php if ($live_review_count > 0): ?>
+                                <?= number_format($live_rating, 1) ?> (<?= $live_review_count ?> <?= $live_review_count === 1 ? 'review' : 'reviews' ?>)
+                            <?php else: ?>
+                                No reviews yet — Write a review
+                            <?php endif; ?>
+                        </span>
                     </div>
-                    <span><?php echo $product['rating']; ?> (<?php echo $product['review_count']; ?> reviews)</span>
-                </div>
+                </a>
                 <div class="price">Custom Stitched</div>
                 <p class="description"><?php echo nl2br(htmlspecialchars($product['description'])); ?></p>
 
@@ -1174,9 +1577,9 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
 
                 <div class="order-actions">
                     <h3>Ready to Order?</h3>
-                    <a href="<?php echo htmlspecialchars($whatsapp_url, ENT_QUOTES, 'UTF-8'); ?>" class="whatsapp-btn" target="_blank" rel="noopener noreferrer">
+                    <button type="button" class="whatsapp-btn" style="width: 100%; border: none; cursor: pointer; font-family: inherit; font-size: 0.95rem;" onclick="openEnquiryModal()">
                         <i class="fab fa-whatsapp"></i> Enquire Now on WhatsApp
-                    </a>
+                    </button>
                     <button id="addToWishlistBtn" class="whatsapp-btn"
                         style="background: #fff; color: #111; border: 1px solid #ddd; cursor: pointer; margin-bottom: 20px;">
                         <i class="far fa-heart"></i> Add to Wishlist
@@ -1406,6 +1809,138 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
             </div>
         </div>
 
+        <!-- WhatsApp Enquiry Modal (captures delivery address before sending) -->
+        <div id="enquiryModal" class="custom-size-modal" onclick="if (event.target === this) closeEnquiryModal()">
+            <div class="enquiry-modal-card">
+                <div class="custom-size-header">
+                    <h2>Enquire on WhatsApp</h2>
+                    <button type="button" class="close-custom-size" onclick="closeEnquiryModal()">&times;</button>
+                </div>
+                <div class="enquiry-modal-body">
+                    <div class="enquiry-product-pill">
+                        <img src="<?= h(ziya_safe_url($product['main_image'] ?? '')) ?>" alt="">
+                        <div>
+                            <strong><?= h($product['title']) ?></strong>
+                            <span>Custom Stitched • Includes delivery address</span>
+                        </div>
+                    </div>
+
+                    <form id="enquiryForm" onsubmit="submitWhatsAppEnquiry(event)">
+                        <?php if (!empty($available_sizes)): ?>
+                            <div class="enquiry-field">
+                                <label for="enqSize">Preferred Size (Optional)</label>
+                                <select id="enqSize" name="size">
+                                    <option value="">Not selected yet</option>
+                                    <?php foreach ($available_sizes as $sz): ?>
+                                        <option value="<?= h($sz) ?>"><?= h($sz) ?></option>
+                                    <?php endforeach; ?>
+                                    <option value="Custom Stitched">Custom Stitched</option>
+                                </select>
+                            </div>
+                        <?php endif; ?>
+                        <div class="enquiry-field">
+                            <label for="enqName">Your Name (Optional)</label>
+                            <input type="text" id="enqName" name="name" maxlength="120" placeholder="Enter your name">
+                        </div>
+                        <div class="enquiry-field">
+                            <label for="enqPhone">Phone Number (Optional)</label>
+                            <input type="tel" id="enqPhone" name="phone" maxlength="30" placeholder="+91 00000 00000">
+                        </div>
+                        <div class="enquiry-field">
+                            <label for="enqAddress">Delivery Address *</label>
+                            <textarea id="enqAddress" name="address" rows="3" required maxlength="1000" placeholder="House name/no., Street, City, State, PIN code"></textarea>
+                        </div>
+                        <div class="enquiry-field">
+                            <label for="enqNotes">Message / Notes (Optional)</label>
+                            <textarea id="enqNotes" name="notes" rows="2" maxlength="500" placeholder="Any colour, fabric, or delivery questions..."></textarea>
+                        </div>
+                        <div class="form-footer" style="margin-top: 20px;">
+                            <button type="submit" class="whatsapp-btn" style="border: none; cursor: pointer; font-family: inherit; margin-bottom: 0; flex: 1;">
+                                <i class="fab fa-whatsapp"></i> Send on WhatsApp
+                            </button>
+                            <button type="button" class="custom-size-btn" style="background: #eee; color: #333; border: none; cursor: pointer; font-family: inherit;" onclick="closeEnquiryModal()">Cancel</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Product Reviews Section -->
+        <section id="reviews" class="product-reviews-section">
+            <div class="reviews-header-row">
+                <div>
+                    <h2>Customer Reviews</h2>
+                    <div class="reviews-avg-line">
+                        <span class="avg-stars"><?= ziya_render_stars($live_rating) ?></span>
+                        <?php if ($live_review_count > 0): ?>
+                            <span><strong><?= number_format($live_rating, 1) ?></strong> out of 5 • <?= $live_review_count ?> <?= $live_review_count === 1 ? 'review' : 'reviews' ?></span>
+                        <?php else: ?>
+                            <span>Be the first to review this piece</span>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            </div>
+
+            <?php if ($review_added): ?>
+                <div class="review-alert review-alert-success">Thank you! Your review has been posted.</div>
+            <?php endif; ?>
+            <?php if ($review_error): ?>
+                <div class="review-alert review-alert-error"><?= h($review_error) ?></div>
+            <?php endif; ?>
+
+            <div class="product-review-form-card">
+                <h3>Write a Review</h3>
+                <form method="POST" action="product.php?id=<?= (int)$id ?>#reviews">
+                    <?= ziya_csrf_field() ?>
+                    <input type="hidden" name="submit_review" value="1">
+                    <div class="review-form-grid">
+                        <div class="review-field">
+                            <label for="reviewerName">Your Name *</label>
+                            <input type="text" id="reviewerName" name="reviewer_name" required minlength="2" maxlength="120" placeholder="Enter your name" value="<?= isset($_POST['reviewer_name']) && is_string($_POST['reviewer_name']) && $review_error ? h($_POST['reviewer_name']) : '' ?>">
+                        </div>
+                        <div class="review-field">
+                            <label>Your Rating *</label>
+                            <div class="star-picker" role="radiogroup" aria-label="Star rating">
+                                <?php $picked = isset($_POST['rating']) && $review_error ? (int)$_POST['rating'] : 5; ?>
+                                <?php for ($s = 5; $s >= 1; $s--): ?>
+                                    <input type="radio" id="prod-star-<?= $s ?>" name="rating" value="<?= $s ?>" <?= $picked === $s ? 'checked' : '' ?> required>
+                                    <label for="prod-star-<?= $s ?>" title="<?= $s ?> star<?= $s > 1 ? 's' : '' ?>"><i class="fas fa-star"></i></label>
+                                <?php endfor; ?>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="review-field">
+                        <label for="reviewComment">Your Review *</label>
+                        <textarea id="reviewComment" name="comment" rows="3" required minlength="5" maxlength="1500" placeholder="Share your thoughts on the fabric, fit, and stitching..."><?= isset($_POST['comment']) && is_string($_POST['comment']) && $review_error ? h($_POST['comment']) : '' ?></textarea>
+                    </div>
+                    <button type="submit" class="review-submit-btn">Submit Review</button>
+                </form>
+            </div>
+
+            <?php if (!empty($product_reviews)): ?>
+                <div class="reviews-list">
+                    <?php foreach ($product_reviews as $rev): ?>
+                        <div class="product-review-card">
+                            <div class="prc-top">
+                                <div class="prc-avatar"><?= h(strtoupper(substr(trim($rev['customer_name']), 0, 1) ?: 'Z')) ?></div>
+                                <div class="prc-meta">
+                                    <strong><?= h($rev['customer_name']) ?></strong>
+                                    <small><?= $rev['created_at'] ? h(date('d M Y', strtotime($rev['created_at']))) : '' ?></small>
+                                </div>
+                            </div>
+                            <div class="prc-stars"><?= ziya_render_stars((float)$rev['rating']) ?></div>
+                            <p class="prc-comment"><?= nl2br(h($rev['comment'])) ?></p>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php else: ?>
+                <div class="no-reviews-box">
+                    <i class="far fa-comment-dots" style="font-size: 2rem; color: #ddd; margin-bottom: 10px; display: block;"></i>
+                    <p style="margin: 0;">No reviews for this product yet. Share your experience above!</p>
+                </div>
+            <?php endif; ?>
+        </section>
+
     </div>
     <?php include 'footer.php'; ?>
 
@@ -1442,6 +1977,65 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
             }
         }
 
+        function openEnquiryModal() {
+            const activeSizeBtn = document.querySelector('.size-btn.active');
+            const sizeSelect = document.getElementById('enqSize');
+            if (activeSizeBtn && sizeSelect) {
+                const chosen = activeSizeBtn.textContent.trim();
+                for (let opt of sizeSelect.options) {
+                    if (opt.value === chosen) {
+                        sizeSelect.value = chosen;
+                        break;
+                    }
+                }
+            }
+            document.getElementById('enquiryModal').classList.add('active');
+            document.body.classList.add('modal-open');
+        }
+
+        function closeEnquiryModal() {
+            document.getElementById('enquiryModal').classList.remove('active');
+            if (!document.getElementById('customSizeModal').classList.contains('active')) {
+                document.body.classList.remove('modal-open');
+            }
+        }
+
+        function submitWhatsAppEnquiry(e) {
+            e.preventDefault();
+            const form = document.getElementById('enquiryForm');
+            const fd = new FormData(form);
+            const address = (fd.get('address') || '').toString().trim();
+            if (!address) {
+                alert('Please enter your delivery address.');
+                document.getElementById('enqAddress').focus();
+                return;
+            }
+
+            const productName = <?php echo json_encode((string)$product['title'], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
+            const productUrl = window.location.href.split('#')[0];
+            const size = (fd.get('size') || '').toString().trim();
+            const name = (fd.get('name') || '').toString().trim();
+            const phone = (fd.get('phone') || '').toString().trim();
+            const notes = (fd.get('notes') || '').toString().trim();
+
+            const lines = [
+                '*PRODUCT ENQUIRY*',
+                '',
+                `*Product:* ${productName}`,
+                `*Link:* ${productUrl}`
+            ];
+            if (size) lines.push(`*Size:* ${size}`);
+            if (name) lines.push(`*Name:* ${name}`);
+            if (phone) lines.push(`*Phone:* ${phone}`);
+            lines.push('', `*DELIVERY ADDRESS:*`, address);
+            if (notes) lines.push('', `*NOTES:*`, notes);
+            lines.push('', 'Please share more details. Thank you!');
+
+            const whatsappUrl = `https://wa.me/<?php echo $whatsapp_number; ?>?text=${encodeURIComponent(lines.join('\n'))}`;
+            window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+            closeEnquiryModal();
+        }
+
         function openCustomSizeModal() {
             document.getElementById('customSizeModal').classList.add('active');
             document.body.classList.add('modal-open');
@@ -1449,7 +2043,9 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
 
         function closeCustomSizeModal() {
             document.getElementById('customSizeModal').classList.remove('active');
-            document.body.classList.remove('modal-open');
+            if (!document.getElementById('enquiryModal').classList.contains('active')) {
+                document.body.classList.remove('modal-open');
+            }
         }
 
         // Toggle custom length input for garment length (optional)
@@ -1503,46 +2099,51 @@ $whatsapp_url = "https://wa.me/" . $whatsapp_number . "?text=" . urlencode($mess
             const productName = <?php echo json_encode((string)$product['title'], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
 
             // Determine final garment length (if provided)
-            let garmentLengthValue = '';
+            let garmentLengthLine = '';
             if (data.garment_length && data.garment_length !== '') {
-                garmentLengthValue = data.garment_length;
-                if (garmentLengthValue === 'custom' && data.garment_length_custom) {
-                    garmentLengthValue = data.garment_length_custom + ' (custom)';
+                let gl = data.garment_length;
+                if (gl === 'custom' && data.garment_length_custom) {
+                    gl = data.garment_length_custom + ' (custom)';
                 }
-                garmentLengthValue = `%0A• Garment Length: ${garmentLengthValue} inches`;
+                garmentLengthLine = `• Garment Length: ${gl} inches`;
             }
 
             // Determine final sleeve info (if provided)
-            let sleeveInfo = '';
+            let sleeveLine = '';
             if (data.sleeve_type && data.sleeve_type !== '') {
-                sleeveInfo = data.sleeve_type;
-                if (sleeveInfo === 'Custom' && data.sleeve_length) {
-                    sleeveInfo += ` - ${data.sleeve_length} inches`;
+                let sv = data.sleeve_type;
+                if (sv === 'Custom' && data.sleeve_length) {
+                    sv += ` - ${data.sleeve_length} inches`;
                 }
-                sleeveInfo = `%0A• Sleeve: ${sleeveInfo}`;
+                sleeveLine = `• Sleeve: ${sv}`;
             }
 
-            let message = `*CUSTOM SIZE ORDER REQUEST*%0A%0A`;
-            message += `*Product:* ${productName}%0A%0A`;
-            message += `*MEASUREMENTS:*%0A`;
-            message += `• Bust: ${data.bust} inches%0A`;
-            message += `• Waist: ${data.waist} inches%0A`;
-            message += `• Height: ${data.height} inches%0A`;
-            message += `• Hips: ${data.hips} inches%0A`;
-            message += `• Hollow to Waist: ${data.hollow_to_waist} inches%0A`;
-            message += `• Hollow to Floor: ${data.hollow_to_floor} inches%0A`;
-            message += `• Shoulder: ${data.shoulder_to_shoulder} inches%0A`;
-            message += `• Arm Length: ${data.arm_length} inches%0A`;
-            if (data.bicep) message += `• Bicep: ${data.bicep} inches%0A`;
-            message += `• Shoulder to Waist: ${data.shoulder_to_waist} inches%0A`;
-            if (garmentLengthValue) message += garmentLengthValue;
-            if (sleeveInfo) message += sleeveInfo;
-            message += `%0A%0A*SHIPPING ADDRESS:*%0A${data.address}%0A%0A`;
-            if (data.notes) message += `*ADDITIONAL NOTES:*%0A${data.notes}%0A%0A`;
-            message += `Please process my custom stitched order. Thank you!`;
+            const lines = [
+                '*CUSTOM SIZE ORDER REQUEST*',
+                '',
+                `*Product:* ${productName}`,
+                `*Link:* ${window.location.href.split('#')[0]}`,
+                '',
+                '*MEASUREMENTS:*',
+                `• Bust: ${data.bust} inches`,
+                `• Waist: ${data.waist} inches`,
+                `• Height: ${data.height} inches`,
+                `• Hips: ${data.hips} inches`,
+                `• Hollow to Waist: ${data.hollow_to_waist} inches`,
+                `• Hollow to Floor: ${data.hollow_to_floor} inches`,
+                `• Shoulder: ${data.shoulder_to_shoulder} inches`,
+                `• Arm Length: ${data.arm_length} inches`
+            ];
+            if (data.bicep) lines.push(`• Bicep: ${data.bicep} inches`);
+            lines.push(`• Shoulder to Waist: ${data.shoulder_to_waist} inches`);
+            if (garmentLengthLine) lines.push(garmentLengthLine);
+            if (sleeveLine) lines.push(sleeveLine);
+            lines.push('', '*SHIPPING ADDRESS:*', data.address);
+            if (data.notes) lines.push('', '*ADDITIONAL NOTES:*', data.notes);
+            lines.push('', 'Please process my custom stitched order. Thank you!');
 
-            const whatsappUrl = `https://wa.me/<?php echo $whatsapp_number; ?>?text=${message}`;
-            window.open(whatsappUrl, '_blank');
+            const whatsappUrl = `https://wa.me/<?php echo $whatsapp_number; ?>?text=${encodeURIComponent(lines.join('\n'))}`;
+            window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
             closeCustomSizeModal();
         }
 
